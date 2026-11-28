@@ -2,353 +2,241 @@
 // FILE NAME: app.js
 // ****************************
 // PURPOSE:
-// Client-side behavior for expense-log-php. Handles form submission
-// without a full page reload, sends requests to index.php, processes
-// JSON responses, renders the expense list dynamically, renders
-// summary totals per category and per month, performs client-side
-// input validation before submitting, and provides user feedback for
-// errors and successful actions.
+// Handles website interactions, navigation behavior, user interface
+// functionality, and client-side validation for the Expense Manager
+// website. Includes the mobile navigation menu, the Help Center FAQ
+// accordion, and browser-only contact form validation.
 // ****************************
-
-// Assumptions (documented, adjustable):
-//   Filters combine: category AND month, each optional.
-//   Delete requires a confirmation prompt.
-//   Categories are read from the form select element.
 
 'use strict';
 
-// Cached DOM references.
-const form = document.getElementById('expense-form');
-const dateInput = document.getElementById('date');
-const categoryInput = document.getElementById('category');
-const amountInput = document.getElementById('amount');
-const noteInput = document.getElementById('note');
-const formMessage = document.getElementById('form-message');
-const listElement = document.getElementById('expense-list');
-const listMessage = document.getElementById('list-message');
-const categorySummary = document.getElementById('category-summary');
-const monthSummary = document.getElementById('month-summary');
-const filterCategory = document.getElementById('filter-category');
-const filterMonth = document.getElementById('filter-month');
-
-// In-memory copy of loaded records, newest operations update it.
-let records = [];
-
-// Build the list of allowed categories from the form select.
-function getCategories()
+// All code is wrapped in a self-invoking function so that internal
+// helpers do not become global variables. Only the initial bindings
+// remain, and they are stored inside this scope.
+(function ()
 {
-    const options = [];
-    for (const option of categoryInput.options)
-    {
-        options.push(option.value);
-    }
-    return options;
-}
+    // -----------------------------------------------------------------
+    // Mobile navigation
+    // -----------------------------------------------------------------
 
-// Escape text before inserting into HTML.
-function escapeText(value)
-{
-    const div = document.createElement('div');
-    div.textContent = String(value);
-    return div.innerHTML;
-}
+    // Toggles the mobile navigation menu and keeps ARIA attributes in
+    // sync. The menu opens and closes with a single button press.
+    function setupMobileNavigation()
+    {
+        const toggle = document.getElementById('nav-toggle');
+        const nav = document.getElementById('primary-nav');
 
-// Format a number as currency-like text with two decimals.
-function formatAmount(value)
-{
-    return Number(value).toFixed(2);
-}
-
-// Show a message in a target element. A short text prefix is added
-// so that meaning is not conveyed by color alone.
-function showMessage(element, text, isError)
-{
-    const prefix = isError ? 'Error: ' : 'Notice: ';
-    element.textContent = prefix + text;
-    element.classList.toggle('error', Boolean(isError));
-    element.classList.toggle('success', !isError && text !== '');
-}
-
-// Clear a target message element.
-function clearMessage(element)
-{
-    element.textContent = '';
-    element.classList.remove('error');
-    element.classList.remove('success');
-}
-
-// Validate the form fields on the client side before sending.
-function validateForm()
-{
-    const categories = getCategories();
-    const date = dateInput.value.trim();
-    const category = categoryInput.value;
-    const amount = amountInput.value.trim();
-    const note = noteInput.value.trim();
-
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date))
-    {
-        return 'Date must use the YYYY-MM-DD format.';
-    }
-    if (categories.indexOf(category) === -1)
-    {
-        return 'Select a valid category.';
-    }
-    if (!/^\d+(\.\d{1,2})?$/.test(amount) || Number(amount) <= 0)
-    {
-        return 'Amount must be a positive number with up to two ' +
-            'decimals.';
-    }
-    if (note.length > 200)
-    {
-        return 'Note exceeds 200 characters.';
-    }
-    return '';
-}
-
-// Send a request to index.php and parse the JSON response.
-async function callApi(action, body)
-{
-    const options = {
-        method: body ? 'POST' : 'GET',
-        headers: {}
-    };
-    if (body)
-    {
-        options.headers['Content-Type'] = 'application/json';
-        options.body = JSON.stringify(body);
-    }
-    const url = 'index.php?action=' + encodeURIComponent(action);
-    const response = await fetch(url, options);
-    let data = null;
-    try
-    {
-        data = await response.json();
-    }
-    catch (err)
-    {
-        throw new Error('The server returned an invalid response.');
-    }
-    if (!response.ok || !data || data.ok !== true)
-    {
-        const message = data && data.error
-            ? data.error
-            : 'The request failed.';
-        throw new Error(message);
-    }
-    return data;
-}
-
-// Load records from the server and refresh the UI.
-async function loadRecords()
-{
-    try
-    {
-        const data = await callApi('list');
-        records = Array.isArray(data.records) ? data.records : [];
-        clearMessage(listMessage);
-        renderAll();
-    }
-    catch (err)
-    {
-        showMessage(listMessage, err.message, true);
-    }
-}
-
-// Render the expense list, summaries, and apply filters.
-function renderAll()
-{
-    renderList();
-    renderCategorySummary();
-    renderMonthSummary();
-}
-
-// Return records sorted in reverse chronological order.
-function sortedRecords()
-{
-    return records.slice().sort((a, b) =>
-    {
-        if (a.date < b.date)
+        if (!toggle || !nav)
         {
-            return 1;
+            return;
         }
-        if (a.date > b.date)
+
+        function isOpen()
         {
-            return -1;
+            return toggle.getAttribute('aria-expanded') === 'true';
         }
-        return 0;
-    });
-}
 
-// Return records that match the active filters.
-function filteredRecords()
-{
-    const category = filterCategory.value;
-    const month = filterMonth.value;
-    return sortedRecords().filter((record) =>
-    {
-        if (category && record.category !== category)
+        function openMenu()
         {
-            return false;
+            toggle.setAttribute('aria-expanded', 'true');
+            toggle.setAttribute('aria-label', 'Close main menu');
+            nav.classList.add('is-open');
         }
-        if (month && String(record.date).slice(0, 7) !== month)
+
+        function closeMenu()
         {
-            return false;
+            toggle.setAttribute('aria-expanded', 'false');
+            toggle.setAttribute('aria-label', 'Open main menu');
+            nav.classList.remove('is-open');
         }
-        return true;
-    });
-}
 
-// Render the filtered expense list.
-function renderList()
-{
-    const items = filteredRecords();
-    listElement.innerHTML = '';
-    if (items.length === 0)
-    {
-        showMessage(listMessage, 'No expenses to display.', false);
-        return;
-    }
-    clearMessage(listMessage);
-    for (const record of items)
-    {
-        const li = document.createElement('li');
-        li.className = 'expense-row';
-        li.innerHTML =
-            '<span class="cell date">' +
-            escapeText(record.date) + '</span>' +
-            '<span class="cell category">' +
-            escapeText(record.category) + '</span>' +
-            '<span class="cell amount">' +
-            escapeText(formatAmount(record.amount)) + '</span>' +
-            '<span class="cell note">' +
-            escapeText(record.note || '') + '</span>' +
-            '<button type="button" class="delete" ' +
-            'data-id="' + escapeText(record.id) + '">Delete</button>';
-        listElement.appendChild(li);
-    }
-}
-
-// Render totals per category for the current calendar month.
-function renderCategorySummary()
-{
-    const now = new Date();
-    const year = now.getFullYear();
-    const month = String(now.getMonth() + 1).padStart(2, '0');
-    const prefix = year + '-' + month;
-    const totals = {};
-    for (const record of records)
-    {
-        if (String(record.date).slice(0, 7) !== prefix)
+        toggle.addEventListener('click', function ()
         {
-            continue;
+            if (isOpen())
+            {
+                closeMenu();
+            }
+            else
+            {
+                openMenu();
+            }
+        });
+
+        // Close the menu after a navigation link is used so the
+        // destination is visible on small screens.
+        nav.addEventListener('click', function (event)
+        {
+            const target = event.target;
+
+            if (target && target.tagName === 'A')
+            {
+                closeMenu();
+            }
+        });
+
+        // Close the menu when the Escape key is pressed, and return
+        // focus to the toggle button for predictable keyboard use.
+        document.addEventListener('keydown', function (event)
+        {
+            if (event.key === 'Escape' && isOpen())
+            {
+                closeMenu();
+                toggle.focus();
+            }
+        });
+    }
+
+    // -----------------------------------------------------------------
+    // Help Center FAQ accordion
+    // -----------------------------------------------------------------
+
+    // Wires each FAQ toggle so that it shows or hides its panel and
+    // updates ARIA attributes accordingly.
+    function setupFaqAccordion()
+    {
+        const toggles = document.querySelectorAll('.faq-toggle');
+
+        toggles.forEach(function (button)
+        {
+            button.addEventListener('click', function ()
+            {
+                const panelId = button.getAttribute('aria-controls');
+                const panel = panelId
+                    ? document.getElementById(panelId)
+                    : null;
+
+                if (!panel)
+                {
+                    return;
+                }
+
+                const expanded =
+                    button.getAttribute('aria-expanded') === 'true';
+
+                if (expanded)
+                {
+                    button.setAttribute('aria-expanded', 'false');
+                    panel.hidden = true;
+                }
+                else
+                {
+                    button.setAttribute('aria-expanded', 'true');
+                    panel.hidden = false;
+                }
+            });
+        });
+    }
+
+    // -----------------------------------------------------------------
+    // Contact form validation
+    // -----------------------------------------------------------------
+
+    // Displays a message in the status element under the form. A text
+    // prefix is used so meaning is not conveyed by color alone.
+    function setFormStatus(element, text, isError)
+    {
+        if (!element)
+        {
+            return;
         }
-        const key = record.category;
-        totals[key] = (totals[key] || 0) + Number(record.amount);
-    }
-    renderSummary(categorySummary, totals, prefix);
-}
 
-// Render totals per month for all recorded months.
-function renderMonthSummary()
-{
-    const totals = {};
-    for (const record of records)
-    {
-        const key = String(record.date).slice(0, 7);
-        totals[key] = (totals[key] || 0) + Number(record.amount);
+        const prefix = isError ? 'Error: ' : 'Notice: ';
+        element.textContent = prefix + text;
+        element.classList.toggle('error', Boolean(isError));
+        element.classList.toggle('success', !isError && text !== '');
     }
-    renderSummary(monthSummary, totals, null);
-}
 
-// Render a totals object into a summary list element.
-function renderSummary(element, totals, emptyLabel)
-{
-    element.innerHTML = '';
-    const keys = Object.keys(totals).sort();
-    if (keys.length === 0)
+    // Basic email shape check. This is not a full RFC validation and
+    // is intended only to catch obvious mistakes in the browser.
+    function looksLikeEmail(value)
     {
-        const li = document.createElement('li');
-        li.className = 'summary-empty';
-        li.textContent = 'No data.';
-        element.appendChild(li);
-        return;
+        return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
     }
-    for (const key of keys)
-    {
-        const li = document.createElement('li');
-        li.className = 'summary-row';
-        li.innerHTML =
-            '<span class="summary-key">' + escapeText(key) + '</span>' +
-            '<span class="summary-value">' +
-            escapeText(formatAmount(totals[key])) + '</span>';
-        element.appendChild(li);
-    }
-}
 
-// Handle form submission without a full page reload.
-form.addEventListener('submit', async (event) =>
-{
-    event.preventDefault();
-    clearMessage(formMessage);
-    const validationError = validateForm();
-    if (validationError)
+    // Validates the contact form in the browser only. No data is sent
+    // and no delivery is claimed, because no backend exists.
+    function setupContactForm()
     {
-        showMessage(formMessage, validationError, true);
-        return;
-    }
-    const payload = {
-        date: dateInput.value.trim(),
-        category: categoryInput.value,
-        amount: amountInput.value.trim(),
-        note: noteInput.value.trim()
-    };
-    try
-    {
-        await callApi('add', payload);
-        form.reset();
-        showMessage(formMessage, 'Expense added.', false);
-        await loadRecords();
-    }
-    catch (err)
-    {
-        showMessage(formMessage, err.message, true);
-    }
-});
+        const form = document.getElementById('contact-form');
+        const status = document.getElementById('contact-message-status');
 
-// Handle delete clicks through event delegation.
-listElement.addEventListener('click', async (event) =>
-{
-    const target = event.target;
-    if (!target || !target.classList.contains('delete'))
-    {
-        return;
-    }
-    const id = target.getAttribute('data-id');
-    if (!id)
-    {
-        return;
-    }
-    const confirmed = window.confirm(
-        'Delete this expense? This cannot be undone.');
-    if (!confirmed)
-    {
-        return;
-    }
-    try
-    {
-        await callApi('delete', { id: id });
-        await loadRecords();
-    }
-    catch (err)
-    {
-        showMessage(listMessage, err.message, true);
-    }
-});
+        if (!form || !status)
+        {
+            return;
+        }
 
-// Re-render the list when filters change. No extra requests needed.
-filterCategory.addEventListener('change', renderList);
-filterMonth.addEventListener('change', renderList);
+        form.addEventListener('submit', function (event)
+        {
+            event.preventDefault();
 
-// Load records on initial page load.
-loadRecords();
+            const nameField = document.getElementById('contact-name');
+            const emailField = document.getElementById('contact-email');
+            const subjectField =
+                document.getElementById('contact-subject');
+            const messageField =
+                document.getElementById('contact-message');
+
+            const name = nameField ? nameField.value.trim() : '';
+            const email = emailField ? emailField.value.trim() : '';
+            const subject = subjectField
+                ? subjectField.value.trim()
+                : '';
+            const message = messageField
+                ? messageField.value.trim()
+                : '';
+
+            if (name === '')
+            {
+                setFormStatus(status, 'Enter your name.', true);
+                return;
+            }
+
+            if (!looksLikeEmail(email))
+            {
+                setFormStatus(status,
+                    'Enter a valid email address.', true);
+                return;
+            }
+
+            if (subject === '')
+            {
+                setFormStatus(status, 'Enter a subject.', true);
+                return;
+            }
+
+            if (message === '')
+            {
+                setFormStatus(status, 'Enter a message.', true);
+                return;
+            }
+
+            // Validation passed. No transmission occurs. The wording
+            // avoids implying that a message was delivered.
+            setFormStatus(status,
+                'Validation passed. No message was sent because ' +
+                'no backend service is connected.', false);
+        });
+    }
+
+    // -----------------------------------------------------------------
+    // Initialization
+    // -----------------------------------------------------------------
+
+    // Run each setup function once the document is ready. The script
+    // is loaded at the end of the body, so the DOM is already parsed.
+    function init()
+    {
+        setupMobileNavigation();
+        setupFaqAccordion();
+        setupContactForm();
+    }
+
+    if (document.readyState === 'loading')
+    {
+        document.addEventListener('DOMContentLoaded', init);
+    }
+    else
+    {
+        init();
+    }
+})();

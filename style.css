@@ -1,242 +1,586 @@
-/* **************************** */
-/* FILE NAME: style.css */
-/* **************************** */
-/* PURPOSE: */
-/* Presentation rules for expense-log-php. Defines layout for the */
-/* form, list, and summary panels. Styles expense rows, including */
-/* category labels and amounts. Provides visual states for errors */
-/* and empty lists. Keeps the interface readable without */
-/* decorative or unnecessary styling. */
-/* **************************** */
+/*
+ * ****************************
+ * FILE NAME: style.css
+ * ****************************
+ * PURPOSE:
+ * Defines the complete website presentation, layout, typography,
+ * responsive behavior, and visual components for the Expense Manager
+ * website. Uses shared variables, reusable classes, and supports
+ * desktop, tablet, and mobile screens.
+ * ****************************
+ */
 
+/* Shared design values. Change these in one place to adjust the
+   whole website consistently. */
 :root
 {
-    --border: #cccccc;
-    --text: #222222;
-    --muted: #666666;
-    --error: #b00020;
-    --success: #1b5e20;
-    --bg: #ffffff;
-    --panel: #f7f7f7;
-    --focus: #0b57d0;
-    --touch-target: 40px;
+    --color-text: #1d1d1f;
+    --color-muted: #6e6e73;
+    --color-bg: #ffffff;
+    --color-surface: #f5f5f7;
+    --color-border: #d2d2d7;
+    --color-accent: #0b57d0;
+    --color-error: #b00020;
+    --color-success: #1b5e20;
+
+    --space-xs: 4px;
+    --space-sm: 8px;
+    --space-md: 16px;
+    --space-lg: 24px;
+    --space-xl: 40px;
+
+    --radius: 8px;
+    --max-width: 960px;
+    --touch-target: 44px;
+
+    --font-body: -apple-system, BlinkMacSystemFont, "Segoe UI",
+        Roboto, Helvetica, Arial, sans-serif;
 }
 
-*
+*,
+*::before,
+*::after
 {
     box-sizing: border-box;
+}
+
+html
+{
+    scroll-behavior: smooth;
 }
 
 body
 {
     margin: 0;
-    padding: 16px;
-    font-family: Arial, Helvetica, sans-serif;
+    font-family: var(--font-body);
     font-size: 16px;
-    line-height: 1.4;
-    color: var(--text);
-    background: var(--bg);
+    line-height: 1.5;
+    color: var(--color-text);
+    background: var(--color-bg);
 }
 
-.app
+h1,
+h2,
+h3,
+h4
 {
-    max-width: 720px;
-    margin: 0 auto;
+    line-height: 1.25;
+    margin: 0 0 var(--space-sm) 0;
 }
 
 h1
 {
-    font-size: 1.5rem;
-    margin: 0 0 16px 0;
+    font-size: 2rem;
 }
 
 h2
 {
-    font-size: 1.1rem;
-    margin: 0 0 12px 0;
+    font-size: 1.5rem;
+    margin-top: var(--space-xl);
 }
 
-.panel
+h3
 {
-    background: var(--panel);
-    border: 1px solid var(--border);
+    font-size: 1.15rem;
+}
+
+h4
+{
+    font-size: 1rem;
+    color: var(--color-muted);
+}
+
+p
+{
+    margin: 0 0 var(--space-md) 0;
+}
+
+a
+{
+    color: var(--color-accent);
+}
+
+a:hover
+{
+    text-decoration: underline;
+}
+
+/* Visible focus indicator for keyboard users. */
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+textarea:focus-visible
+{
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
     border-radius: 4px;
-    padding: 16px;
-    margin-bottom: 16px;
+}
+
+/* Skip link for keyboard and screen reader users. */
+.skip-link
+{
+    position: absolute;
+    left: -9999px;
+    top: 0;
+    background: var(--color-bg);
+    color: var(--color-text);
+    padding: var(--space-sm) var(--space-md);
+    z-index: 100;
+}
+
+.skip-link:focus
+{
+    left: var(--space-md);
+    top: var(--space-md);
+}
+
+/* ---------------------------------------------------------------------
+   Header and navigation
+   --------------------------------------------------------------------- */
+
+.site-header
+{
+    border-bottom: 1px solid var(--color-border);
+    background: var(--color-bg);
+}
+
+.header-inner
+{
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: var(--space-md);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--space-sm);
+}
+
+.brand
+{
+    display: flex;
+    flex-direction: column;
+    text-decoration: none;
+    color: inherit;
+}
+
+.brand-name
+{
+    font-weight: 600;
+    font-size: 1.15rem;
+}
+
+.brand-tagline
+{
+    color: var(--color-muted);
+    font-size: 0.9rem;
+}
+
+.nav-toggle
+{
+    display: none;
+    min-height: var(--touch-target);
+    padding: var(--space-sm) var(--space-md);
+    background: var(--color-surface);
+    color: var(--color-text);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius);
+    font-size: 1rem;
+    cursor: pointer;
+}
+
+.primary-nav ul
+{
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    gap: var(--space-md);
+}
+
+.primary-nav a
+{
+    display: inline-block;
+    padding: var(--space-sm) 0;
+    color: var(--color-text);
+    text-decoration: none;
+}
+
+.primary-nav a:hover
+{
+    text-decoration: underline;
+}
+
+/* Mobile navigation presentation. */
+@media (max-width: 720px)
+{
+    .nav-toggle
+    {
+        display: inline-block;
+    }
+
+    .primary-nav
+    {
+        width: 100%;
+        display: none;
+    }
+
+    .primary-nav.is-open
+    {
+        display: block;
+    }
+
+    .primary-nav ul
+    {
+        flex-direction: column;
+        gap: 0;
+        border-top: 1px solid var(--color-border);
+        padding-top: var(--space-sm);
+    }
+
+    .primary-nav a
+    {
+        display: block;
+        padding: var(--space-sm) 0;
+    }
+}
+
+/* ---------------------------------------------------------------------
+   Main content and sections
+   --------------------------------------------------------------------- */
+
+main
+{
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 0 var(--space-md) var(--space-xl) var(--space-md);
+}
+
+.hero
+{
+    padding: var(--space-xl) 0 var(--space-lg) 0;
+}
+
+.hero-tagline
+{
+    color: var(--color-muted);
+    font-size: 1.1rem;
+    margin: 0;
+}
+
+.section
+{
+    border-top: 1px solid var(--color-border);
+    padding-top: var(--space-lg);
+}
+
+/* Offset anchor targets so they are not hidden under the header
+   when smooth scrolling is applied. */
+.section,
+.legal-doc
+{
+    scroll-margin-top: var(--space-xl);
+}
+
+.notice
+{
+    background: var(--color-surface);
+    border-left: 4px solid var(--color-accent);
+    padding: var(--space-md);
+    color: var(--color-text);
+    border-radius: var(--radius);
+}
+
+/* ---------------------------------------------------------------------
+   Contact section
+   --------------------------------------------------------------------- */
+
+.contact-grid
+{
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: var(--space-md);
+    margin-bottom: var(--space-lg);
+}
+
+.contact-card
+{
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius);
+    padding: var(--space-md);
+}
+
+.contact-card h3
+{
+    margin-top: 0;
+}
+
+.placeholder
+{
+    font-family: monospace;
+    color: var(--color-muted);
+    overflow-wrap: anywhere;
+    margin: 0;
+}
+
+.form-heading
+{
+    margin-top: var(--space-lg);
+}
+
+.contact-form
+{
+    max-width: 560px;
 }
 
 .field
 {
     display: flex;
     flex-direction: column;
-    margin-bottom: 12px;
+    margin-bottom: var(--space-md);
 }
 
 .field label
 {
-    font-weight: bold;
-    margin-bottom: 4px;
+    font-weight: 600;
+    margin-bottom: var(--space-xs);
 }
 
 .field input,
-.field select
+.field textarea
 {
-    padding: 8px;
+    font-family: inherit;
     font-size: 1rem;
-    border: 1px solid var(--border);
-    border-radius: 4px;
-    background: var(--bg);
+    padding: var(--space-sm);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius);
+    background: var(--color-bg);
+    color: var(--color-text);
     min-height: var(--touch-target);
+}
+
+.field textarea
+{
+    min-height: 120px;
+    resize: vertical;
 }
 
 .actions
 {
-    margin-top: 8px;
+    margin-top: var(--space-sm);
 }
 
 button
 {
-    padding: 8px 16px;
+    font-family: inherit;
     font-size: 1rem;
-    border: 1px solid var(--border);
-    border-radius: 4px;
-    background: var(--bg);
-    cursor: pointer;
     min-height: var(--touch-target);
+    padding: var(--space-sm) var(--space-md);
+    background: var(--color-accent);
+    color: #ffffff;
+    border: 1px solid var(--color-accent);
+    border-radius: var(--radius);
+    cursor: pointer;
 }
 
 button:hover
 {
-    background: #eeeeee;
+    filter: brightness(0.95);
 }
 
-/* Visible keyboard focus indicator for all interactive elements. */
-button:focus-visible,
-input:focus-visible,
-select:focus-visible
-{
-    outline: 2px solid var(--focus);
-    outline-offset: 2px;
-}
-
+/* Status messages. A text prefix is added by app.js so meaning is
+   not conveyed by color alone. */
 .message
 {
-    min-height: 1.2rem;
-    margin: 8px 0 0 0;
+    min-height: 1.5rem;
+    margin-top: var(--space-md);
     font-size: 0.95rem;
 }
 
 .message.error
 {
-    color: var(--error);
+    color: var(--color-error);
 }
 
 .message.success
 {
-    color: var(--success);
+    color: var(--color-success);
 }
 
-.filters
+/* ---------------------------------------------------------------------
+   Help Center accordion
+   --------------------------------------------------------------------- */
+
+.faq
 {
+    border-top: 1px solid var(--color-border);
+}
+
+.faq-item
+{
+    border-bottom: 1px solid var(--color-border);
+}
+
+.faq-question
+{
+    margin: 0;
+}
+
+.faq-toggle
+{
+    width: 100%;
+    text-align: left;
+    background: transparent;
+    color: var(--color-text);
+    border: none;
+    padding: var(--space-md) 0;
+    font-size: 1rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.faq-toggle:hover
+{
+    color: var(--color-accent);
+}
+
+.faq-panel
+{
+    padding: 0 0 var(--space-md) 0;
+    color: var(--color-text);
+}
+
+.faq-panel p
+{
+    margin: 0;
+}
+
+/* ---------------------------------------------------------------------
+   Legal section
+   --------------------------------------------------------------------- */
+
+.legal-nav ul
+{
+    list-style: none;
+    padding: 0;
+    margin: 0 0 var(--space-lg) 0;
     display: flex;
-    gap: 16px;
     flex-wrap: wrap;
+    gap: var(--space-md);
 }
 
-.filters .field
+.legal-doc
 {
-    flex: 1 1 200px;
-    margin-bottom: 0;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius);
+    padding: var(--space-lg);
+    margin-bottom: var(--space-lg);
+    background: var(--color-bg);
 }
 
-.expense-list
+.legal-doc h3
+{
+    margin-top: 0;
+}
+
+/* ---------------------------------------------------------------------
+   Footer
+   --------------------------------------------------------------------- */
+
+.site-footer
+{
+    border-top: 1px solid var(--color-border);
+    background: var(--color-surface);
+    padding: var(--space-xl) var(--space-md) var(--space-lg)
+        var(--space-md);
+}
+
+.footer-inner
+{
+    max-width: var(--max-width);
+    margin: 0 auto;
+    display: grid;
+    grid-template-columns: 2fr 1fr 1fr;
+    gap: var(--space-lg);
+}
+
+.footer-name
+{
+    font-weight: 600;
+    margin: 0 0 var(--space-xs) 0;
+}
+
+.footer-tagline
+{
+    color: var(--color-muted);
+    margin: 0;
+}
+
+.footer-heading
+{
+    font-size: 1rem;
+    margin: 0 0 var(--space-sm) 0;
+}
+
+.footer-column ul
 {
     list-style: none;
     margin: 0;
     padding: 0;
 }
 
-.expense-row
+.footer-column a
 {
-    display: grid;
-    grid-template-columns: 110px 110px 90px 1fr auto;
-    gap: 8px;
-    align-items: center;
-    padding: 8px 0;
-    border-bottom: 1px solid var(--border);
+    display: inline-block;
+    padding: var(--space-xs) 0;
+    color: var(--color-text);
+    text-decoration: none;
 }
 
-.expense-row:last-child
+.footer-column a:hover
 {
-    border-bottom: none;
+    text-decoration: underline;
 }
 
-.cell.note
+.footer-copy
 {
-    color: var(--muted);
-    overflow-wrap: anywhere;
-}
-
-.delete
-{
-    padding: 4px 8px;
+    max-width: var(--max-width);
+    margin: var(--space-lg) auto 0 auto;
+    color: var(--color-muted);
     font-size: 0.9rem;
 }
 
-.summary
+@media (max-width: 720px)
 {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-}
-
-.summary-row
-{
-    display: flex;
-    justify-content: space-between;
-    padding: 6px 0;
-    border-bottom: 1px solid var(--border);
-}
-
-.summary-row:last-child
-{
-    border-bottom: none;
-}
-
-.summary-empty
-{
-    color: var(--muted);
-    padding: 6px 0;
-}
-
-@media (max-width: 520px)
-{
-    .expense-row
+    .footer-inner
     {
-        grid-template-columns: 1fr 1fr;
-        grid-auto-rows: auto;
+        grid-template-columns: 1fr;
     }
-    .cell.note
+
+    h1
     {
-        grid-column: 1 / -1;
+        font-size: 1.6rem;
     }
-    .delete
+
+    h2
     {
-        grid-column: 1 / -1;
-        justify-self: start;
+        font-size: 1.3rem;
     }
 }
 
-/* Respect the user's reduced-motion preference. No animations or
-   transitions are defined, but this block keeps the intent explicit
-   and guards against future additions. */
+/* Respect the user's reduced-motion preference. */
 @media (prefers-reduced-motion: reduce)
 {
+    html
+    {
+        scroll-behavior: auto;
+    }
+
     *
     {
         animation-duration: 0.01ms !important;
         animation-iteration-count: 1 !important;
         transition-duration: 0.01ms !important;
-        scroll-behavior: auto !important;
     }
 }
