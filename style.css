@@ -3,15 +3,12 @@
  * FILE NAME: style.css
  * ****************************
  * PURPOSE:
- * Defines the complete website presentation, layout, typography,
- * responsive behavior, and visual components for the Expense Manager
- * website. Uses shared variables, reusable classes, and supports
- * desktop, tablet, and mobile screens.
+ * Defines the complete visual presentation, layout, typography,
+ * responsive behavior, sticky header and footer, and styling of
+ * all website components for Expense Manager.
  * ****************************
  */
 
-/* Shared design values. Change these in one place to adjust the
-   whole website consistently. */
 :root
 {
     --color-text: #1d1d1f;
@@ -22,6 +19,8 @@
     --color-accent: #0b57d0;
     --color-error: #b00020;
     --color-success: #1b5e20;
+    --color-income: #1b5e20;
+    --color-expense: #b00020;
 
     --space-xs: 4px;
     --space-sm: 8px;
@@ -30,8 +29,11 @@
     --space-xl: 40px;
 
     --radius: 8px;
-    --max-width: 960px;
+    --max-width: 1100px;
     --touch-target: 44px;
+
+    --header-height: 72px;
+    --footer-height: 96px;
 
     --font-body: -apple-system, BlinkMacSystemFont, "Segoe UI",
         Roboto, Helvetica, Arial, sans-serif;
@@ -47,6 +49,7 @@
 html
 {
     scroll-behavior: smooth;
+    scroll-padding-top: var(--header-height);
 }
 
 body
@@ -57,58 +60,39 @@ body
     line-height: 1.5;
     color: var(--color-text);
     background: var(--color-bg);
+    /* Reserve space for the sticky footer. */
+    padding-bottom: var(--footer-height);
 }
 
-h1,
-h2,
-h3,
-h4
+h1, h2, h3, h4
 {
     line-height: 1.25;
     margin: 0 0 var(--space-sm) 0;
 }
 
-h1
-{
-    font-size: 2rem;
-}
-
+h1 { font-size: 2rem; }
 h2
 {
     font-size: 1.5rem;
     margin-top: var(--space-xl);
 }
+h3 { font-size: 1.15rem; }
+h4 { font-size: 1rem; color: var(--color-muted); }
 
-h3
-{
-    font-size: 1.15rem;
-}
-
-h4
-{
-    font-size: 1rem;
-    color: var(--color-muted);
-}
-
-p
-{
-    margin: 0 0 var(--space-md) 0;
-}
+p { margin: 0 0 var(--space-md) 0; }
 
 a
 {
     color: var(--color-accent);
+    text-decoration: none;
 }
 
-a:hover
-{
-    text-decoration: underline;
-}
+a:hover { text-decoration: underline; }
 
-/* Visible focus indicator for keyboard users. */
 a:focus-visible,
 button:focus-visible,
 input:focus-visible,
+select:focus-visible,
 textarea:focus-visible
 {
     outline: 2px solid var(--color-accent);
@@ -125,7 +109,7 @@ textarea:focus-visible
     background: var(--color-bg);
     color: var(--color-text);
     padding: var(--space-sm) var(--space-md);
-    z-index: 100;
+    z-index: 1000;
 }
 
 .skip-link:focus
@@ -134,14 +118,33 @@ textarea:focus-visible
     top: var(--space-md);
 }
 
-/* ---------------------------------------------------------------------
-   Header and navigation
-   --------------------------------------------------------------------- */
+/* Utility */
+.visually-hidden
+{
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
+
+/* ---------------------------------------------------------------
+   Header: sticky, always visible at the top of the viewport.
+   The scroll-padding-top on html reserves space so anchored
+   sections are not hidden under the header.
+   --------------------------------------------------------------- */
 
 .site-header
 {
-    border-bottom: 1px solid var(--color-border);
+    position: sticky;
+    top: 0;
+    z-index: 100;
     background: var(--color-bg);
+    border-bottom: 1px solid var(--color-border);
 }
 
 .header-inner
@@ -154,6 +157,7 @@ textarea:focus-visible
     justify-content: space-between;
     flex-wrap: wrap;
     gap: var(--space-sm);
+    min-height: var(--header-height);
 }
 
 .brand
@@ -164,17 +168,8 @@ textarea:focus-visible
     color: inherit;
 }
 
-.brand-name
-{
-    font-weight: 600;
-    font-size: 1.15rem;
-}
-
-.brand-tagline
-{
-    color: var(--color-muted);
-    font-size: 0.9rem;
-}
+.brand-name { font-weight: 600; font-size: 1.15rem; }
+.brand-tagline { color: var(--color-muted); font-size: 0.9rem; }
 
 .nav-toggle
 {
@@ -196,6 +191,7 @@ textarea:focus-visible
     padding: 0;
     display: flex;
     gap: var(--space-md);
+    flex-wrap: wrap;
 }
 
 .primary-nav a
@@ -203,21 +199,13 @@ textarea:focus-visible
     display: inline-block;
     padding: var(--space-sm) 0;
     color: var(--color-text);
-    text-decoration: none;
 }
 
-.primary-nav a:hover
-{
-    text-decoration: underline;
-}
+.primary-nav a:hover { text-decoration: underline; }
 
-/* Mobile navigation presentation. */
-@media (max-width: 720px)
+@media (max-width: 900px)
 {
-    .nav-toggle
-    {
-        display: inline-block;
-    }
+    .nav-toggle { display: inline-block; }
 
     .primary-nav
     {
@@ -225,10 +213,7 @@ textarea:focus-visible
         display: none;
     }
 
-    .primary-nav.is-open
-    {
-        display: block;
-    }
+    .primary-nav.is-open { display: block; }
 
     .primary-nav ul
     {
@@ -245,41 +230,28 @@ textarea:focus-visible
     }
 }
 
-/* ---------------------------------------------------------------------
-   Main content and sections
-   --------------------------------------------------------------------- */
+/* ---------------------------------------------------------------
+   Main content
+   --------------------------------------------------------------- */
 
-main
+.site-main
 {
     max-width: var(--max-width);
     margin: 0 auto;
     padding: 0 var(--space-md) var(--space-xl) var(--space-md);
 }
 
-.hero
-{
-    padding: var(--space-xl) 0 var(--space-lg) 0;
-}
-
-.hero-tagline
-{
-    color: var(--color-muted);
-    font-size: 1.1rem;
-    margin: 0;
-}
-
 .section
 {
     border-top: 1px solid var(--color-border);
     padding-top: var(--space-lg);
+    scroll-margin-top: var(--header-height);
 }
 
-/* Offset anchor targets so they are not hidden under the header
-   when smooth scrolling is applied. */
-.section,
-.legal-doc
+.section-lede
 {
-    scroll-margin-top: var(--space-xl);
+    color: var(--color-muted);
+    margin-top: 0;
 }
 
 .notice
@@ -287,23 +259,24 @@ main
     background: var(--color-surface);
     border-left: 4px solid var(--color-accent);
     padding: var(--space-md);
-    color: var(--color-text);
     border-radius: var(--radius);
 }
 
-/* ---------------------------------------------------------------------
-   Contact section
-   --------------------------------------------------------------------- */
-
-.contact-grid
+/* Dashboard grid */
+.dashboard-grid
 {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
     gap: var(--space-md);
     margin-bottom: var(--space-lg);
 }
 
-.contact-card
+.dashboard-grid.two
+{
+    grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+}
+
+.card
 {
     background: var(--color-surface);
     border: 1px solid var(--color-border);
@@ -311,34 +284,47 @@ main
     padding: var(--space-md);
 }
 
-.contact-card h3
+.card-title
 {
-    margin-top: 0;
-}
-
-.placeholder
-{
-    font-family: monospace;
+    margin: 0 0 var(--space-xs) 0;
+    font-size: 0.95rem;
     color: var(--color-muted);
-    overflow-wrap: anywhere;
+    font-weight: 600;
+}
+
+.card-value
+{
     margin: 0;
+    font-size: 1.4rem;
+    font-weight: 600;
 }
 
-.form-heading
+.panel
 {
-    margin-top: var(--space-lg);
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius);
+    padding: var(--space-md);
 }
 
-.contact-form
+/* Forms */
+.form-grid
 {
-    max-width: 560px;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: var(--space-md);
+    max-width: 100%;
 }
 
-.field
+.form-grid .field
 {
     display: flex;
     flex-direction: column;
-    margin-bottom: var(--space-md);
+}
+
+.form-grid .field.wide
+{
+    grid-column: 1 / -1;
 }
 
 .field label
@@ -348,6 +334,7 @@ main
 }
 
 .field input,
+.field select,
 .field textarea
 {
     font-family: inherit;
@@ -358,17 +345,20 @@ main
     background: var(--color-bg);
     color: var(--color-text);
     min-height: var(--touch-target);
+    width: 100%;
 }
 
 .field textarea
 {
-    min-height: 120px;
+    min-height: 80px;
     resize: vertical;
 }
 
 .actions
 {
-    margin-top: var(--space-sm);
+    display: flex;
+    gap: var(--space-sm);
+    grid-column: 1 / -1;
 }
 
 button
@@ -384,48 +374,163 @@ button
     cursor: pointer;
 }
 
-button:hover
+button:hover { filter: brightness(0.95); }
+
+button.secondary
 {
-    filter: brightness(0.95);
+    background: var(--color-bg);
+    color: var(--color-text);
+    border-color: var(--color-border);
 }
 
-/* Status messages. A text prefix is added by app.js so meaning is
-   not conveyed by color alone. */
 .message
 {
     min-height: 1.5rem;
-    margin-top: var(--space-md);
     font-size: 0.95rem;
+    grid-column: 1 / -1;
+    margin: 0;
 }
 
-.message.error
+.message.error { color: var(--color-error); }
+.message.success { color: var(--color-success); }
+
+/* Filters */
+.filters
 {
-    color: var(--color-error);
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: var(--space-md);
+    margin-bottom: var(--space-md);
 }
 
-.message.success
+/* Tables */
+.table-wrap
 {
-    color: var(--color-success);
+    overflow-x: auto;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius);
 }
 
-/* ---------------------------------------------------------------------
-   Help Center accordion
-   --------------------------------------------------------------------- */
-
-.faq
+.tx-table
 {
-    border-top: 1px solid var(--color-border);
+    width: 100%;
+    border-collapse: collapse;
+    min-width: 640px;
 }
 
-.faq-item
+.tx-table th,
+.tx-table td
 {
+    text-align: left;
+    padding: var(--space-sm);
+    border-bottom: 1px solid var(--color-border);
+    vertical-align: top;
+}
+
+.tx-table th
+{
+    background: var(--color-surface);
+    font-size: 0.9rem;
+}
+
+.tx-table .num { text-align: right; }
+
+.row-income .num { color: var(--color-income); }
+.row-expense .num { color: var(--color-expense); }
+
+.row-actions
+{
+    display: flex;
+    gap: var(--space-xs);
+}
+
+.row-actions button
+{
+    font-size: 0.9rem;
+    padding: var(--space-xs) var(--space-sm);
+    min-height: var(--touch-target);
+}
+
+/* Recent list */
+.recent-list
+{
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.recent-item
+{
+    display: grid;
+    grid-template-columns: 100px 1fr auto;
+    gap: var(--space-sm);
+    padding: var(--space-sm) 0;
     border-bottom: 1px solid var(--color-border);
 }
 
-.faq-question
+.recent-item:last-child { border-bottom: none; }
+.recent-date { color: var(--color-muted); font-size: 0.9rem; }
+.recent-amount.income { color: var(--color-income); }
+.recent-amount.expense { color: var(--color-expense); }
+
+/* Bar charts */
+.bar-chart
 {
+    list-style: none;
     margin: 0;
+    padding: 0;
 }
+
+.bar-row
+{
+    display: grid;
+    grid-template-columns: minmax(90px, 1fr) 2fr auto;
+    align-items: center;
+    gap: var(--space-sm);
+    padding: var(--space-xs) 0;
+}
+
+.bar-label
+{
+    font-size: 0.9rem;
+    overflow-wrap: anywhere;
+}
+
+.bar-track
+{
+    display: block;
+    background: var(--color-bg);
+    border: 1px solid var(--color-border);
+    border-radius: 999px;
+    height: 12px;
+    overflow: hidden;
+}
+
+.bar-fill
+{
+    display: block;
+    background: var(--color-accent);
+    height: 100%;
+}
+
+.bar-value
+{
+    font-size: 0.9rem;
+    white-space: nowrap;
+}
+
+.bar-empty
+{
+    color: var(--color-muted);
+    padding: var(--space-sm) 0;
+}
+
+/* FAQ */
+.faq { border-top: 1px solid var(--color-border); }
+
+.faq-item { border-bottom: 1px solid var(--color-border); }
+
+.faq-question { margin: 0; }
 
 .faq-toggle
 {
@@ -440,26 +545,28 @@ button:hover
     cursor: pointer;
 }
 
-.faq-toggle:hover
+.faq-toggle:hover { color: var(--color-accent); }
+
+.faq-panel { padding: 0 0 var(--space-md) 0; }
+
+/* Contact */
+.contact-grid
 {
-    color: var(--color-accent);
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: var(--space-md);
+    margin-bottom: var(--space-lg);
 }
 
-.faq-panel
+.placeholder
 {
-    padding: 0 0 var(--space-md) 0;
-    color: var(--color-text);
-}
-
-.faq-panel p
-{
+    font-family: monospace;
+    color: var(--color-muted);
+    overflow-wrap: anywhere;
     margin: 0;
 }
 
-/* ---------------------------------------------------------------------
-   Legal section
-   --------------------------------------------------------------------- */
-
+/* Legal */
 .legal-nav ul
 {
     list-style: none;
@@ -477,23 +584,26 @@ button:hover
     padding: var(--space-lg);
     margin-bottom: var(--space-lg);
     background: var(--color-bg);
+    scroll-margin-top: var(--header-height);
 }
 
-.legal-doc h3
-{
-    margin-top: 0;
-}
+.legal-doc h3 { margin-top: 0; }
 
-/* ---------------------------------------------------------------------
-   Footer
-   --------------------------------------------------------------------- */
+/* ---------------------------------------------------------------
+   Footer: sticky at the bottom of the viewport. body padding
+   reserves space so the footer does not cover content.
+   --------------------------------------------------------------- */
 
 .site-footer
 {
-    border-top: 1px solid var(--color-border);
+    position: sticky;
+    bottom: 0;
+    z-index: 90;
     background: var(--color-surface);
-    padding: var(--space-xl) var(--space-md) var(--space-lg)
-        var(--space-md);
+    border-top: 1px solid var(--color-border);
+    padding: var(--space-sm) var(--space-md);
+    max-height: var(--footer-height);
+    overflow-y: auto;
 }
 
 .footer-inner
@@ -502,32 +612,22 @@ button:hover
     margin: 0 auto;
     display: grid;
     grid-template-columns: 2fr 1fr 1fr;
-    gap: var(--space-lg);
+    gap: var(--space-md);
+    align-items: start;
 }
 
-.footer-name
-{
-    font-weight: 600;
-    margin: 0 0 var(--space-xs) 0;
-}
-
-.footer-tagline
-{
-    color: var(--color-muted);
-    margin: 0;
-}
-
-.footer-heading
-{
-    font-size: 1rem;
-    margin: 0 0 var(--space-sm) 0;
-}
+.footer-name { font-weight: 600; margin: 0 0 var(--space-xs) 0; }
+.footer-tagline { color: var(--color-muted); margin: 0; font-size: 0.9rem; }
+.footer-heading { font-size: 1rem; margin: 0 0 var(--space-xs) 0; }
 
 .footer-column ul
 {
     list-style: none;
     margin: 0;
     padding: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-sm) var(--space-md);
 }
 
 .footer-column a
@@ -535,47 +635,69 @@ button:hover
     display: inline-block;
     padding: var(--space-xs) 0;
     color: var(--color-text);
-    text-decoration: none;
-}
-
-.footer-column a:hover
-{
-    text-decoration: underline;
+    font-size: 0.9rem;
 }
 
 .footer-copy
 {
     max-width: var(--max-width);
-    margin: var(--space-lg) auto 0 auto;
+    margin: var(--space-sm) auto 0 auto;
     color: var(--color-muted);
-    font-size: 0.9rem;
+    font-size: 0.85rem;
 }
 
 @media (max-width: 720px)
 {
-    .footer-inner
+    :root
     {
-        grid-template-columns: 1fr;
+        --header-height: 96px;
+        --footer-height: 160px;
     }
 
-    h1
-    {
-        font-size: 1.6rem;
-    }
+    h1 { font-size: 1.6rem; }
+    h2 { font-size: 1.3rem; }
 
-    h2
-    {
-        font-size: 1.3rem;
-    }
+    .footer-inner { grid-template-columns: 1fr; }
 }
 
-/* Respect the user's reduced-motion preference. */
+@media (max-width: 480px)
+{
+    .tx-table
+    {
+        min-width: 0;
+    }
+
+    .tx-table thead { display: none; }
+
+    .tx-table tr
+    {
+        display: block;
+        padding: var(--space-sm) 0;
+        border-bottom: 1px solid var(--color-border);
+    }
+
+    .tx-table td
+    {
+        display: flex;
+        justify-content: space-between;
+        gap: var(--space-md);
+        border-bottom: none;
+        padding: var(--space-xs) 0;
+    }
+
+    .tx-table td::before
+    {
+        content: attr(data-label);
+        font-weight: 600;
+        color: var(--color-muted);
+    }
+
+    .row-actions { justify-content: flex-end; }
+}
+
 @media (prefers-reduced-motion: reduce)
 {
-    html
-    {
-        scroll-behavior: auto;
-    }
+    html { scroll-behavior: auto; }
 
     *
     {

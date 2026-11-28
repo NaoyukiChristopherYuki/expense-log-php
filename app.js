@@ -2,30 +2,171 @@
 // FILE NAME: app.js
 // ****************************
 // PURPOSE:
-// Handles website interactions, navigation behavior, user interface
-// functionality, and client-side validation for the Expense Manager
-// website. Includes the mobile navigation menu, the Help Center FAQ
-// accordion, and browser-only contact form validation.
+// Implements expense logging, income management, financial
+// calculations, transaction management, navigation, dashboard
+// updates, reporting, budget handling, and interactive website
+// functionality for Expense Manager. Communicates with index.php
+// using fetch and JSON.
 // ****************************
 
 'use strict';
 
-// All code is wrapped in a self-invoking function so that internal
-// helpers do not become global variables. Only the initial bindings
-// remain, and they are stored inside this scope.
 (function ()
 {
-    // -----------------------------------------------------------------
-    // Mobile navigation
-    // -----------------------------------------------------------------
+    // -------------------------------------------------------------
+    // Configuration
+    // -------------------------------------------------------------
 
-    // Toggles the mobile navigation menu and keeps ARIA attributes in
-    // sync. The menu opens and closes with a single button press.
+    // Symbol and locale per currency. Used only for display. The
+    // stored values are plain numbers.
+    const CURRENCIES = {
+        ZAR: { symbol: 'R', locale: 'en-ZA' },
+        USD: { symbol: '$', locale: 'en-US' },
+        EUR: { symbol: '\u20AC', locale: 'de-DE' }
+    };
+
+    // -------------------------------------------------------------
+    // State
+    // -------------------------------------------------------------
+
+    const state = {
+        transactions: [],
+        budgets: {},
+        currency: 'ZAR'
+    };
+
+    // -------------------------------------------------------------
+    // Utilities
+    // -------------------------------------------------------------
+
+    function $(id)
+    {
+        return document.getElementById(id);
+    }
+
+    function escapeText(value)
+    {
+        const div = document.createElement('div');
+        div.textContent = String(value);
+        return div.innerHTML;
+    }
+
+    function formatMoney(value)
+    {
+        const cfg = CURRENCIES[state.currency] || CURRENCIES.ZAR;
+        const number = Number(value) || 0;
+        return cfg.symbol + ' ' + number.toLocaleString(
+            cfg.locale,
+            { minimumFractionDigits: 2, maximumFractionDigits: 2 }
+        );
+    }
+
+    function setStatus(element, text, isError)
+    {
+        if (!element)
+        {
+            return;
+        }
+        const prefix = isError ? 'Error: ' : 'Notice: ';
+        element.textContent = prefix + text;
+        element.classList.toggle('error', Boolean(isError));
+        element.classList.toggle(
+            'success',
+            !isError && text !== ''
+        );
+    }
+
+    function clearStatus(element)
+    {
+        if (!element)
+        {
+            return;
+        }
+        element.textContent = '';
+        element.classList.remove('error');
+        element.classList.remove('success');
+    }
+
+    function today()
+    {
+        const now = new Date();
+        const month = String(now.getMonth() + 1).padStart(2, '0');
+        const day = String(now.getDate()).padStart(2, '0');
+        return now.getFullYear() + '-' + month + '-' + day;
+    }
+
+    function currentMonth()
+    {
+        return today().slice(0, 7);
+    }
+
+    function sumBy(list, predicate, valueOf)
+    {
+        return list.reduce(function (total, item)
+        {
+            if (predicate(item))
+            {
+                return total + valueOf(item);
+            }
+            return total;
+        }, 0);
+    }
+
+    // -------------------------------------------------------------
+    // API
+    // -------------------------------------------------------------
+
+    async function callApi(action, body)
+    {
+        const options = { method: body ? 'POST' : 'GET' };
+        if (body)
+        {
+            options.headers = {
+                'Content-Type': 'application/json'
+            };
+            options.body = JSON.stringify(body);
+        }
+        const url = 'index.php?action=' + encodeURIComponent(action);
+        const response = await fetch(url, options);
+        let data = null;
+        try
+        {
+            data = await response.json();
+        }
+        catch (err)
+        {
+            throw new Error('The server returned an invalid response.');
+        }
+        if (!response.ok || !data || data.ok !== true)
+        {
+            const message = data && data.error
+                ? data.error
+                : 'The request failed.';
+            throw new Error(message);
+        }
+        return data;
+    }
+
+    async function loadAll()
+    {
+        const data = await callApi('list');
+        state.transactions = Array.isArray(data.transactions)
+            ? data.transactions
+            : [];
+        state.budgets = data.budgets && typeof data.budgets === 'object'
+            ? data.budgets
+            : {};
+        renderEverything();
+    }
+
+    // -------------------------------------------------------------
+    // Mobile navigation
+    // -------------------------------------------------------------
+
     function setupMobileNavigation()
     {
-        const toggle = document.getElementById('nav-toggle');
-        const nav = document.getElementById('primary-nav');
-
+        const toggle = $('nav-toggle');
+        const nav = $('primary-nav');
         if (!toggle || !nav)
         {
             return;
@@ -36,14 +177,7 @@
             return toggle.getAttribute('aria-expanded') === 'true';
         }
 
-        function openMenu()
-        {
-            toggle.setAttribute('aria-expanded', 'true');
-            toggle.setAttribute('aria-label', 'Close main menu');
-            nav.classList.add('is-open');
-        }
-
-        function closeMenu()
+        function close()
         {
             toggle.setAttribute('aria-expanded', 'false');
             toggle.setAttribute('aria-label', 'Open main menu');
@@ -54,49 +188,42 @@
         {
             if (isOpen())
             {
-                closeMenu();
+                close();
             }
             else
             {
-                openMenu();
+                toggle.setAttribute('aria-expanded', 'true');
+                toggle.setAttribute('aria-label', 'Close main menu');
+                nav.classList.add('is-open');
             }
         });
 
-        // Close the menu after a navigation link is used so the
-        // destination is visible on small screens.
         nav.addEventListener('click', function (event)
         {
-            const target = event.target;
-
-            if (target && target.tagName === 'A')
+            if (event.target && event.target.tagName === 'A')
             {
-                closeMenu();
+                close();
             }
         });
 
-        // Close the menu when the Escape key is pressed, and return
-        // focus to the toggle button for predictable keyboard use.
         document.addEventListener('keydown', function (event)
         {
             if (event.key === 'Escape' && isOpen())
             {
-                closeMenu();
+                close();
                 toggle.focus();
             }
         });
     }
 
-    // -----------------------------------------------------------------
-    // Help Center FAQ accordion
-    // -----------------------------------------------------------------
+    // -------------------------------------------------------------
+    // FAQ accordion
+    // -------------------------------------------------------------
 
-    // Wires each FAQ toggle so that it shows or hides its panel and
-    // updates ARIA attributes accordingly.
-    function setupFaqAccordion()
+    function setupFaq()
     {
-        const toggles = document.querySelectorAll('.faq-toggle');
-
-        toggles.forEach(function (button)
+        document.querySelectorAll('.faq-toggle').forEach(
+            function (button)
         {
             button.addEventListener('click', function ()
             {
@@ -104,131 +231,941 @@
                 const panel = panelId
                     ? document.getElementById(panelId)
                     : null;
-
                 if (!panel)
                 {
                     return;
                 }
-
                 const expanded =
                     button.getAttribute('aria-expanded') === 'true';
-
-                if (expanded)
-                {
-                    button.setAttribute('aria-expanded', 'false');
-                    panel.hidden = true;
-                }
-                else
-                {
-                    button.setAttribute('aria-expanded', 'true');
-                    panel.hidden = false;
-                }
+                button.setAttribute(
+                    'aria-expanded',
+                    expanded ? 'false' : 'true'
+                );
+                panel.hidden = expanded;
             });
         });
     }
 
-    // -----------------------------------------------------------------
-    // Contact form validation
-    // -----------------------------------------------------------------
+    // -------------------------------------------------------------
+    // Validation
+    // -------------------------------------------------------------
 
-    // Displays a message in the status element under the form. A text
-    // prefix is used so meaning is not conveyed by color alone.
-    function setFormStatus(element, text, isError)
+    function validateTransaction(payload)
     {
-        if (!element)
+        if (payload.description.trim() === '')
         {
+            return 'Description is required.';
+        }
+        if (payload.description.length > 120)
+        {
+            return 'Description exceeds 120 characters.';
+        }
+        if (!/^\d+(\.\d{1,2})?$/.test(payload.amount.trim())
+            || Number(payload.amount) <= 0)
+        {
+            return 'Amount must be a positive number with up to two ' +
+                'decimals.';
+        }
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(payload.date.trim()))
+        {
+            return 'Date must use the YYYY-MM-DD format.';
+        }
+        if (payload.note.length > 300)
+        {
+            return 'Notes exceed 300 characters.';
+        }
+        return '';
+    }
+
+    // -------------------------------------------------------------
+    // Expense form
+    // -------------------------------------------------------------
+
+    function readExpenseForm()
+    {
+        return {
+            id: $('expense-id').value.trim(),
+            type: 'expense',
+            description: $('expense-description').value,
+            amount: $('expense-amount').value,
+            category: $('expense-category').value,
+            date: $('expense-date').value,
+            method: $('expense-method').value,
+            note: $('expense-note').value
+        };
+    }
+
+    function resetExpenseForm()
+    {
+        $('expense-id').value = '';
+        $('expense-description').value = '';
+        $('expense-amount').value = '';
+        $('expense-date').value = today();
+        $('expense-note').value = '';
+        $('expense-submit').textContent = 'Add Expense';
+        $('expense-cancel').hidden = true;
+        clearStatus($('expense-message'));
+    }
+
+    function fillExpenseForm(record)
+    {
+        $('expense-id').value = record.id;
+        $('expense-description').value = record.description;
+        $('expense-amount').value = String(record.amount);
+        $('expense-category').value = record.category;
+        $('expense-date').value = record.date;
+        $('expense-method').value = record.method;
+        $('expense-note').value = record.note || '';
+        $('expense-submit').textContent = 'Update Expense';
+        $('expense-cancel').hidden = false;
+        window.location.hash = '#expenses';
+        $('expense-description').focus();
+    }
+
+    function setupExpenseForm()
+    {
+        $('expense-date').value = today();
+
+        $('expense-form').addEventListener('submit',
+            async function (event)
+        {
+            event.preventDefault();
+            const message = $('expense-message');
+            clearStatus(message);
+            const payload = readExpenseForm();
+            const error = validateTransaction(payload);
+            if (error)
+            {
+                setStatus(message, error, true);
+                return;
+            }
+            try
+            {
+                await callApi('save-transaction', payload);
+                resetExpenseForm();
+                setStatus(message, 'Expense saved.', false);
+                await loadAll();
+            }
+            catch (err)
+            {
+                setStatus(message, err.message, true);
+            }
+        });
+
+        $('expense-cancel').addEventListener('click', function ()
+        {
+            resetExpenseForm();
+        });
+    }
+
+    // -------------------------------------------------------------
+    // Income form
+    // -------------------------------------------------------------
+
+    function readIncomeForm()
+    {
+        return {
+            id: $('income-id').value.trim(),
+            type: 'income',
+            description: $('income-description').value,
+            amount: $('income-amount').value,
+            category: $('income-category').value,
+            date: $('income-date').value,
+            method: $('income-method').value,
+            note: $('income-note').value
+        };
+    }
+
+    function resetIncomeForm()
+    {
+        $('income-id').value = '';
+        $('income-description').value = '';
+        $('income-amount').value = '';
+        $('income-date').value = today();
+        $('income-note').value = '';
+        $('income-submit').textContent = 'Add Income';
+        $('income-cancel').hidden = true;
+        clearStatus($('income-message'));
+    }
+
+    function fillIncomeForm(record)
+    {
+        $('income-id').value = record.id;
+        $('income-description').value = record.description;
+        $('income-amount').value = String(record.amount);
+        $('income-category').value = record.category;
+        $('income-date').value = record.date;
+        $('income-method').value = record.method;
+        $('income-note').value = record.note || '';
+        $('income-submit').textContent = 'Update Income';
+        $('income-cancel').hidden = false;
+        window.location.hash = '#income';
+        $('income-description').focus();
+    }
+
+    function setupIncomeForm()
+    {
+        $('income-date').value = today();
+
+        $('income-form').addEventListener('submit',
+            async function (event)
+        {
+            event.preventDefault();
+            const message = $('income-message');
+            clearStatus(message);
+            const payload = readIncomeForm();
+            const error = validateTransaction(payload);
+            if (error)
+            {
+                setStatus(message, error, true);
+                return;
+            }
+            try
+            {
+                await callApi('save-transaction', payload);
+                resetIncomeForm();
+                setStatus(message, 'Income saved.', false);
+                await loadAll();
+            }
+            catch (err)
+            {
+                setStatus(message, err.message, true);
+            }
+        });
+
+        $('income-cancel').addEventListener('click', function ()
+        {
+            resetIncomeForm();
+        });
+    }
+
+    // -------------------------------------------------------------
+    // Budgets
+    // -------------------------------------------------------------
+
+    function setupBudgetForm()
+    {
+        $('budget-month').value = currentMonth();
+
+        $('budget-form').addEventListener('submit',
+            async function (event)
+            {
+                event.preventDefault();
+                const message = $('budget-message');
+                clearStatus(message);
+                const category = $('budget-category').value;
+                const month = $('budget-month').value;
+                const amount = $('budget-amount').value;
+                if (!/^\d{4}-\d{2}$/.test(month))
+                {
+                    setStatus(message,
+                        'Month must use the YYYY-MM format.', true);
+                    return;
+                }
+                if (!/^\d+(\.\d{1,2})?$/.test(amount)
+                    || Number(amount) <= 0)
+                {
+                    setStatus(message,
+                        'Budget amount must be a positive number ' +
+                        'with up to two decimals.', true);
+                    return;
+                }
+                try
+                {
+                    await callApi('save-budget', {
+                        category: category,
+                        month: month,
+                        amount: amount
+                    });
+                    setStatus(message, 'Budget saved.', false);
+                    await loadAll();
+                }
+                catch (err)
+                {
+                    setStatus(message, err.message, true);
+                }
+            });
+    }
+
+    // -------------------------------------------------------------
+    // Settings
+    // -------------------------------------------------------------
+
+    function setupSettingsForm()
+    {
+        $('settings-currency').value = state.currency;
+
+        $('settings-form').addEventListener('submit',
+            async function (event)
+            {
+                event.preventDefault();
+                const message = $('settings-message');
+                clearStatus(message);
+                const currency = $('settings-currency').value;
+                try
+                {
+                    await callApi('save-settings', {
+                        currency: currency
+                    });
+                    state.currency = currency;
+                    setStatus(message, 'Settings saved.', false);
+                    renderEverything();
+                }
+                catch (err)
+                {
+                    setStatus(message, err.message, true);
+                }
+            });
+    }
+
+    // -------------------------------------------------------------
+    // Filtering and sorting
+    // -------------------------------------------------------------
+
+    function getFilteredTransactions()
+    {
+        const search = $('filter-search').value.trim().toLowerCase();
+        const type = $('filter-type').value;
+        const category = $('filter-category').value;
+        const from = $('filter-from').value;
+        const to = $('filter-to').value;
+
+        const filtered = state.transactions.filter(function (record)
+        {
+            if (type && record.type !== type)
+            {
+                return false;
+            }
+            if (category && record.category !== category)
+            {
+                return false;
+            }
+            if (from && record.date < from)
+            {
+                return false;
+            }
+            if (to && record.date > to)
+            {
+                return false;
+            }
+            if (search)
+            {
+                const haystack = (
+                    String(record.description || '') + ' ' +
+                    String(record.note || '')
+                ).toLowerCase();
+                if (haystack.indexOf(search) === -1)
+                {
+                    return false;
+                }
+            }
+            return true;
+        });
+
+        const sort = $('filter-sort').value;
+        filtered.sort(function (a, b)
+        {
+            if (sort === 'amount-asc')
+            {
+                return a.amount - b.amount;
+            }
+            if (sort === 'amount-desc')
+            {
+                return b.amount - a.amount;
+            }
+            if (sort === 'date-asc')
+            {
+                return a.date < b.date ? -1 : 1;
+            }
+            return a.date > b.date ? -1 : 1;
+        });
+
+        return filtered;
+    }
+
+    function populateFilterCategories()
+    {
+        const select = $('filter-category');
+        const current = select.value;
+        const categories = {};
+        state.transactions.forEach(function (record)
+        {
+            categories[record.category] = true;
+        });
+        const names = Object.keys(categories).sort();
+        select.innerHTML = '<option value="">All</option>';
+        names.forEach(function (name)
+        {
+            const option = document.createElement('option');
+            option.value = name;
+            option.textContent = name;
+            select.appendChild(option);
+        });
+        if (names.indexOf(current) !== -1)
+        {
+            select.value = current;
+        }
+    }
+
+    // -------------------------------------------------------------
+    // Rendering: transaction table
+    // -------------------------------------------------------------
+
+    function renderTransactions()
+    {
+        const body = $('tx-body');
+        const message = $('tx-message');
+        body.innerHTML = '';
+        const items = getFilteredTransactions();
+
+        if (items.length === 0)
+        {
+            setStatus(message, 'No transactions to display.', false);
             return;
         }
+        clearStatus(message);
 
-        const prefix = isError ? 'Error: ' : 'Notice: ';
-        element.textContent = prefix + text;
-        element.classList.toggle('error', Boolean(isError));
-        element.classList.toggle('success', !isError && text !== '');
+        items.forEach(function (record)
+        {
+            const row = document.createElement('tr');
+            row.className = record.type === 'income'
+                ? 'row-income'
+                : 'row-expense';
+            row.innerHTML =
+                '<td data-label="Date">' +
+                escapeText(record.date) + '</td>' +
+                '<td data-label="Description">' +
+                escapeText(record.description) + '</td>' +
+                '<td data-label="Type">' +
+                escapeText(record.type) + '</td>' +
+                '<td data-label="Category">' +
+                escapeText(record.category) + '</td>' +
+                '<td data-label="Method">' +
+                escapeText(record.method) + '</td>' +
+                '<td class="num" data-label="Amount">' +
+                escapeText(formatMoney(record.amount)) + '</td>' +
+                '<td data-label="Actions" class="row-actions">' +
+                '<button type="button" class="action-edit" ' +
+                'data-id="' + escapeText(record.id) + '">Edit</button>' +
+                '<button type="button" class="action-delete" ' +
+                'data-id="' + escapeText(record.id) + '">Delete' +
+                '</button>' +
+                '</td>';
+            body.appendChild(row);
+        });
     }
 
-    // Basic email shape check. This is not a full RFC validation and
-    // is intended only to catch obvious mistakes in the browser.
-    function looksLikeEmail(value)
+    // -------------------------------------------------------------
+    // Rendering: dashboard
+    // -------------------------------------------------------------
+
+    function renderDashboard()
     {
-        return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+        const list = state.transactions;
+        const income = sumBy(
+            list,
+            function (r) { return r.type === 'income'; },
+            function (r) { return Number(r.amount); }
+        );
+        const expense = sumBy(
+            list,
+            function (r) { return r.type === 'expense'; },
+            function (r) { return Number(r.amount); }
+        );
+        const month = currentMonth();
+        const monthIncome = sumBy(
+            list,
+            function (r)
+            {
+                return r.type === 'income' &&
+                    String(r.date).slice(0, 7) === month;
+            },
+            function (r) { return Number(r.amount); }
+        );
+        const monthExpense = sumBy(
+            list,
+            function (r)
+            {
+                return r.type === 'expense' &&
+                    String(r.date).slice(0, 7) === month;
+            },
+            function (r) { return Number(r.amount); }
+        );
+
+        $('card-balance').textContent = formatMoney(income - expense);
+        $('card-income').textContent = formatMoney(income);
+        $('card-expense').textContent = formatMoney(expense);
+        $('card-available').textContent = formatMoney(
+            income - expense
+        );
+        $('card-month-expense').textContent =
+            formatMoney(monthExpense);
+        $('card-month-income').textContent =
+            formatMoney(monthIncome);
+
+        renderRecent();
+        renderCategoryChart();
+        renderIncomeExpenseChart();
+        renderBudgetUtilization();
     }
 
-    // Validates the contact form in the browser only. No data is sent
-    // and no delivery is claimed, because no backend exists.
+    function renderRecent()
+    {
+        const listElement = $('recent-list');
+        const message = $('recent-message');
+        listElement.innerHTML = '';
+        const sorted = state.transactions.slice().sort(
+            function (a, b)
+            {
+                return a.date > b.date ? -1 : 1;
+            }
+        ).slice(0, 5);
+
+        if (sorted.length === 0)
+        {
+            setStatus(message, 'No transactions recorded yet.', false);
+            return;
+        }
+        clearStatus(message);
+
+        sorted.forEach(function (record)
+        {
+            const li = document.createElement('li');
+            li.className = 'recent-item';
+            li.innerHTML =
+                '<span class="recent-date">' +
+                escapeText(record.date) + '</span>' +
+                '<span class="recent-desc">' +
+                escapeText(record.description) + '</span>' +
+                '<span class="recent-amount ' + record.type + '">' +
+                escapeText(formatMoney(record.amount)) + '</span>';
+            listElement.appendChild(li);
+        });
+    }
+
+    // Build a simple horizontal bar chart into a list element.
+    // Each row shows a label, a bar sized as a percentage of the
+    // maximum value, and the formatted value.
+    function renderBarChart(element, rows, emptyMessage)
+    {
+        element.innerHTML = '';
+        if (rows.length === 0)
+        {
+            const li = document.createElement('li');
+            li.className = 'bar-empty';
+            li.textContent = emptyMessage;
+            element.appendChild(li);
+            return;
+        }
+        const max = rows.reduce(function (best, row)
+        {
+            return Math.max(best, row.value);
+        }, 0);
+        const safeMax = max > 0 ? max : 1;
+
+        rows.forEach(function (row)
+        {
+            const width = Math.round((row.value / safeMax) * 100);
+            const li = document.createElement('li');
+            li.className = 'bar-row';
+            li.innerHTML =
+                '<span class="bar-label">' +
+                escapeText(row.label) + '</span>' +
+                '<span class="bar-track">' +
+                '<span class="bar-fill" style="width:' +
+                width + '%"></span>' +
+                '</span>' +
+                '<span class="bar-value">' +
+                escapeText(formatMoney(row.value)) + '</span>';
+            element.appendChild(li);
+        });
+    }
+
+    function renderCategoryChart()
+    {
+        const totals = {};
+        state.transactions.forEach(function (record)
+        {
+            if (record.type !== 'expense')
+            {
+                return;
+            }
+            totals[record.category] =
+                (totals[record.category] || 0) + Number(record.amount);
+        });
+        const rows = Object.keys(totals).sort().map(
+            function (name)
+            {
+                return { label: name, value: totals[name] };
+            }
+        );
+        renderBarChart(
+            $('category-chart'),
+            rows,
+            'No expenses recorded.'
+        );
+    }
+
+    function renderIncomeExpenseChart()
+    {
+        const income = sumBy(
+            state.transactions,
+            function (r) { return r.type === 'income'; },
+            function (r) { return Number(r.amount); }
+        );
+        const expense = sumBy(
+            state.transactions,
+            function (r) { return r.type === 'expense'; },
+            function (r) { return Number(r.amount); }
+        );
+        renderBarChart(
+            $('income-expense-chart'),
+            [
+                { label: 'Income', value: income },
+                { label: 'Expenses', value: expense }
+            ],
+            'No transactions recorded.'
+        );
+    }
+
+    function renderBudgetUtilization()
+    {
+        const month = currentMonth();
+        const message = $('budget-util-message');
+        const monthBudgets = state.budgets[month] || {};
+        const rows = [];
+        Object.keys(monthBudgets).forEach(function (category)
+        {
+            const budget = Number(monthBudgets[category]) || 0;
+            const actual = sumBy(
+                state.transactions,
+                function (r)
+                {
+                    return r.type === 'expense' &&
+                        r.category === category &&
+                        String(r.date).slice(0, 7) === month;
+                },
+                function (r) { return Number(r.amount); }
+            );
+            const utilization = budget > 0
+                ? (actual / budget) * 100
+                : 0;
+            rows.push({
+                label: category + ' (' +
+                    utilization.toFixed(0) + '%)',
+                value: actual
+            });
+        });
+        if (rows.length === 0)
+        {
+            setStatus(
+                message,
+                'No budgets defined for this month.',
+                false
+            );
+        }
+        else
+        {
+            clearStatus(message);
+        }
+        renderBarChart(
+            $('budget-utilization'),
+            rows,
+            'No budgets defined for this month.'
+        );
+    }
+
+    // -------------------------------------------------------------
+    // Rendering: reports
+    // -------------------------------------------------------------
+
+    function renderReports()
+    {
+        renderReportGroup('report-daily', 'day');
+        renderReportGroup('report-weekly', 'week');
+        renderReportGroup('report-monthly', 'month');
+        renderReportGroup('report-annual', 'year');
+        renderCategoryChartInto('report-category');
+        renderMonthlyCompare();
+    }
+
+    function groupExpenses(keyFn)
+    {
+        const totals = {};
+        state.transactions.forEach(function (record)
+        {
+            if (record.type !== 'expense')
+            {
+                return;
+            }
+            const key = keyFn(record.date);
+            totals[key] = (totals[key] || 0) + Number(record.amount);
+        });
+        return Object.keys(totals).sort().map(function (key)
+        {
+            return { label: key, value: totals[key] };
+        });
+    }
+
+    function renderReportGroup(elementId, mode)
+    {
+        const rows = groupExpenses(function (date)
+        {
+            if (mode === 'day')
+            {
+                return date;
+            }
+            if (mode === 'month')
+            {
+                return date.slice(0, 7);
+            }
+            if (mode === 'year')
+            {
+                return date.slice(0, 4);
+            }
+            // Week: ISO week identifier as year-Www. Uses a simple
+            // calculation based on the Thursday of the week.
+            const d = new Date(date + 'T00:00:00Z');
+            const day = d.getUTCDay() || 7;
+            d.setUTCDate(d.getUTCDate() + 4 - day);
+            const yearStart = new Date(Date.UTC(
+                d.getUTCFullYear(), 0, 1
+            ));
+            const week = Math.ceil(
+                ((d - yearStart) / 86400000 + 1) / 7
+            );
+            return d.getUTCFullYear() + '-W' +
+                String(week).padStart(2, '0');
+        });
+        renderBarChart(
+            $(elementId),
+            rows,
+            'No expenses recorded.'
+        );
+    }
+
+    function renderCategoryChartInto(elementId)
+    {
+        const totals = {};
+        state.transactions.forEach(function (record)
+        {
+            if (record.type !== 'expense')
+            {
+                return;
+            }
+            totals[record.category] =
+                (totals[record.category] || 0) + Number(record.amount);
+        });
+        const rows = Object.keys(totals).sort().map(
+            function (name)
+            {
+                return { label: name, value: totals[name] };
+            }
+        );
+        renderBarChart(
+            $(elementId),
+            rows,
+            'No expenses recorded.'
+        );
+    }
+
+    function renderMonthlyCompare()
+    {
+        const income = {};
+        const expense = {};
+        state.transactions.forEach(function (record)
+        {
+            const key = String(record.date).slice(0, 7);
+            if (record.type === 'income')
+            {
+                income[key] = (income[key] || 0) +
+                    Number(record.amount);
+            }
+            else
+            {
+                expense[key] = (expense[key] || 0) +
+                    Number(record.amount);
+            }
+        });
+        const months = {};
+        Object.keys(income).forEach(function (m) { months[m] = true; });
+        Object.keys(expense).forEach(function (m) { months[m] = true; });
+        const rows = Object.keys(months).sort().map(function (m)
+        {
+            const net = (income[m] || 0) - (expense[m] || 0);
+            return { label: m, value: net };
+        });
+        renderBarChart(
+            $('report-compare'),
+            rows,
+            'No transactions recorded.'
+        );
+    }
+
+    // -------------------------------------------------------------
+    // Transaction actions
+    // -------------------------------------------------------------
+
+    function setupTransactionActions()
+    {
+        $('tx-body').addEventListener('click', async function (event)
+        {
+            const target = event.target;
+            if (!target || target.tagName !== 'BUTTON')
+            {
+                return;
+            }
+            const id = target.getAttribute('data-id');
+            if (!id)
+            {
+                return;
+            }
+            const record = state.transactions.find(
+                function (r) { return r.id === id; }
+            );
+            if (!record)
+            {
+                return;
+            }
+            if (target.classList.contains('action-edit'))
+            {
+                if (record.type === 'expense')
+                {
+                    fillExpenseForm(record);
+                }
+                else
+                {
+                    fillIncomeForm(record);
+                }
+                return;
+            }
+            if (target.classList.contains('action-delete'))
+            {
+                const confirmed = window.confirm(
+                    'Delete this transaction? This cannot be undone.'
+                );
+                if (!confirmed)
+                {
+                    return;
+                }
+                try
+                {
+                    await callApi('delete-transaction', { id: id });
+                    await loadAll();
+                }
+                catch (err)
+                {
+                    setStatus($('tx-message'), err.message, true);
+                }
+            }
+        });
+    }
+
+    // -------------------------------------------------------------
+    // Filter listeners
+    // -------------------------------------------------------------
+
+    function setupFilterListeners()
+    {
+        ['filter-search', 'filter-type', 'filter-category',
+            'filter-from', 'filter-to', 'filter-sort'].forEach(
+            function (id)
+            {
+                const element = $(id);
+                if (!element)
+                {
+                    return;
+                }
+                element.addEventListener('input', renderTransactions);
+                element.addEventListener('change', renderTransactions);
+            }
+        );
+    }
+
+    // -------------------------------------------------------------
+    // Contact form
+    // -------------------------------------------------------------
+
     function setupContactForm()
     {
-        const form = document.getElementById('contact-form');
-        const status = document.getElementById('contact-message-status');
-
+        const form = $('contact-form');
+        const status = $('contact-message-status');
         if (!form || !status)
         {
             return;
         }
-
         form.addEventListener('submit', function (event)
         {
             event.preventDefault();
-
-            const nameField = document.getElementById('contact-name');
-            const emailField = document.getElementById('contact-email');
-            const subjectField =
-                document.getElementById('contact-subject');
-            const messageField =
-                document.getElementById('contact-message');
-
-            const name = nameField ? nameField.value.trim() : '';
-            const email = emailField ? emailField.value.trim() : '';
-            const subject = subjectField
-                ? subjectField.value.trim()
-                : '';
-            const message = messageField
-                ? messageField.value.trim()
-                : '';
-
+            const name = $('contact-name').value.trim();
+            const email = $('contact-email').value.trim();
+            const subject = $('contact-subject').value.trim();
+            const message = $('contact-message').value.trim();
             if (name === '')
             {
-                setFormStatus(status, 'Enter your name.', true);
+                setStatus(status, 'Enter your name.', true);
                 return;
             }
-
-            if (!looksLikeEmail(email))
+            if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
             {
-                setFormStatus(status,
+                setStatus(status,
                     'Enter a valid email address.', true);
                 return;
             }
-
             if (subject === '')
             {
-                setFormStatus(status, 'Enter a subject.', true);
+                setStatus(status, 'Enter a subject.', true);
                 return;
             }
-
             if (message === '')
             {
-                setFormStatus(status, 'Enter a message.', true);
+                setStatus(status, 'Enter a message.', true);
                 return;
             }
-
-            // Validation passed. No transmission occurs. The wording
-            // avoids implying that a message was delivered.
-            setFormStatus(status,
+            setStatus(status,
                 'Validation passed. No message was sent because ' +
-                'no backend service is connected.', false);
+                'no backend service is connected to this form.',
+                false);
         });
     }
 
-    // -----------------------------------------------------------------
-    // Initialization
-    // -----------------------------------------------------------------
+    // -------------------------------------------------------------
+    // Bootstrap
+    // -------------------------------------------------------------
 
-    // Run each setup function once the document is ready. The script
-    // is loaded at the end of the body, so the DOM is already parsed.
-    function init()
+    function renderEverything()
+    {
+        renderDashboard();
+        renderTransactions();
+        renderReports();
+        populateFilterCategories();
+    }
+
+    async function init()
     {
         setupMobileNavigation();
-        setupFaqAccordion();
+        setupFaq();
+        setupExpenseForm();
+        setupIncomeForm();
+        setupBudgetForm();
+        setupSettingsForm();
+        setupTransactionActions();
+        setupFilterListeners();
         setupContactForm();
+
+        try
+        {
+            await loadAll();
+        }
+        catch (err)
+        {
+            setStatus(
+                $('tx-message'),
+                err.message + ' Check that index.php is reachable ' +
+                'and that the data directory is writable.',
+                true
+            );
+        }
     }
 
     if (document.readyState === 'loading')
