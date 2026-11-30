@@ -1,8 +1,8 @@
 # Expense Log
 
-A small, self-contained web application for recording daily expenses and
-viewing simple summaries. It is intended as an intermediate-level
-exercise and uses only PHP, JavaScript, and CSS.
+A small, self-contained web application for recording daily expenses
+and viewing simple summaries. It uses only PHP, JavaScript, and CSS.
+It is intended as an intermediate-level exercise.
 
 ## Table of Contents
 
@@ -20,6 +20,11 @@ exercise and uses only PHP, JavaScript, and CSS.
 - [9. Installation](#9-installation)
 - [10. Configuration](#10-configuration)
 - [11. Usage](#11-usage)
+  - [11.1 Add an Expense](#111-add-an-expense)
+  - [11.2 View Expenses](#112-view-expenses)
+  - [11.3 Delete an Expense](#113-delete-an-expense)
+  - [11.4 Filter the List](#114-filter-the-list)
+  - [11.5 View Summaries](#115-view-summaries)
 - [12. Validation and Error Handling](#12-validation-and-error-handling)
 - [13. Security and Data Safety](#13-security-and-data-safety)
 - [14. Accessibility and Responsive Design](#14-accessibility-and-responsive-design)
@@ -29,31 +34,31 @@ exercise and uses only PHP, JavaScript, and CSS.
 
 ## 1. Overview
 
-Expense-log-php is a small web application for recording daily expenses
-and viewing simple summaries. It is designed for a single user running
-the project on a local PHP server. All records are stored in a JSON file
-on the server. The application presents summaries per category and per
-month.
+Expense Log is a small web application for recording daily expenses
+and viewing simple summaries. It is designed for a single user
+running the project on a local PHP server. All records are stored in
+a JSON file on the server. The application presents summaries per
+category and per month.
 
-The project is intended as an intermediate-level exercise. It uses only
-PHP, JavaScript, and CSS. It uses no query languages and no external
-APIs.
+The project is intended as an intermediate-level exercise. It uses
+only PHP, JavaScript, and CSS. It uses no query languages and no
+external APIs.
 
 ## 2. Purpose and Scope
 
-The application exists to demonstrate a small, complete web project with
-clear separation between server logic, client behavior, and
+The application exists to demonstrate a small, complete web project
+with clear separation between server logic, client behavior, and
 presentation.
 
 Scope and constraints:
 
-- The project uses exactly three source files: `index.php`, `app.js`, and
-  `style.css`.
+- The project uses exactly three source files: `index.php`, `app.js`,
+  and `style.css`.
 - Data persistence is handled by PHP writing a JSON file.
 - No database and no SQL are used.
 - No external libraries, frameworks, or APIs are used.
-- All logic runs either on the server in `index.php` or in the browser
-  in `app.js`.
+- All logic runs either on the server in `index.php` or in the
+  browser in `app.js`.
 - Styling is handled entirely by `style.css`.
 - The application assumes a single user and does not implement
   authentication.
@@ -66,8 +71,8 @@ Scope and constraints:
 - View totals per category for the current month.
 - View totals per month for all recorded months.
 - Filter the visible list by category and by month.
-- Client-side validation for immediate feedback.
-- Server-side validation as the authoritative check.
+- Validate input in the browser for immediate feedback.
+- Validate input on the server as the authoritative check.
 
 ## 4. Technology Stack
 
@@ -91,8 +96,9 @@ The project contains the following files and folders:
   automatically if missing.
 - `README.md`: this document.
 
-If you add screenshots or other visual media, place them in a dedicated
-folder such as `images/` or `screenshots/`. See the Disclaimer section.
+If you add screenshots or other visual media, place them in a
+dedicated folder such as `images/` or `screenshots/`. See the
+Disclaimer section.
 
 ## 6. File Responsibilities
 
@@ -111,8 +117,8 @@ component. It performs the following duties:
 - Uses file locking when writing to prevent data corruption.
 
 The HTML structure includes the expense entry form, the expense list
-container, and the summary panels. These are populated or refreshed by
-`app.js` after each action.
+container, and the summary panels. These are populated or refreshed
+by `app.js` after each action.
 
 ### 6.2 app.js
 
@@ -128,8 +134,8 @@ duties:
 
 ### 6.3 style.css
 
-`style.css` contains all presentation rules. It performs the following
-duties:
+`style.css` contains all presentation rules. It performs the
+following duties:
 
 - Defines layout for the form, list, and summary panels.
 - Styles expense rows, including category labels and amounts.
@@ -147,10 +153,10 @@ Each expense record contains the following fields:
 - `amount`: a positive number with two decimal places.
 - `note`: an optional short text description.
 
-Records are stored as a JSON array in a data file. PHP reads the array,
-modifies it, and writes it back using file locking. The amount is stored
-as a number, and PHP formats it for display only when rendering
-summaries.
+Records are stored as a JSON array in a data file. PHP reads the
+array, modifies it, and writes it back using file locking. The
+amount is stored as a number, and PHP formats it for display only
+when rendering summaries.
 
 Default allowed categories are: `Food`, `Transport`, `Housing`,
 `Utilities`, `Health`, and `Other`. You can adjust this list in
@@ -159,32 +165,35 @@ Default allowed categories are: `Food`, `Transport`, `Housing`,
 ## 8. Requirements
 
 - PHP installed and available on the local machine. A version that
-  supports `declare(strict_types=1)` and typed function signatures is
-  recommended. I cannot confirm a specific minimum version from the
-  project overview alone.
-- A web server able to serve PHP. For local use, the PHP built-in server
-  is sufficient.
-- A modern web browser with support for `fetch` and `async` and `await`.
-- Write permission for the web server process on the data file location.
+  supports `declare(strict_types=1)` and typed function signatures
+  is recommended. I cannot confirm a specific minimum version from
+  the project overview alone.
+- A web server able to serve PHP. For local use, the PHP built-in
+  server is sufficient.
+- A modern web browser with support for `fetch`, `async`, and
+  `await`.
+- Write permission for the web server process on the data file
+  location.
 
 ## 9. Installation
 
-1. Place the project files in a directory on your machine. The directory
-   should contain `index.php`, `app.js`, and `style.css`.
-2. Ensure the web server process can write to the project directory so
-   that the `data/` folder and the JSON data file can be created.
+1. Place the project files in a directory on your machine. The
+   directory should contain `index.php`, `app.js`, and `style.css`.
+2. Ensure the web server process can write to the project directory
+   so that the `data/` folder and the JSON data file can be created.
 3. Start a local PHP server. From the project directory, run:
 
    ```
    php -S localhost:8000
    ```
 
-4. Open a browser and navigate to `http://localhost:8000/index.php`.
+4. Open a browser and navigate to
+   `http://localhost:8000/index.php`.
 
 The `data/` folder and the `data/expenses.json` file are created
-automatically on the first write. I cannot confirm the behavior of every
-server configuration; if the folder cannot be created, check the
-permissions for the web server process.
+automatically on the first write. I cannot confirm the behavior of
+every server configuration. If the folder cannot be created, check
+the permissions for the web server process.
 
 ## 10. Configuration
 
@@ -199,35 +208,35 @@ Ensure the new location is writable by the web server process.
 
 ## 11. Usage
 
-### Add an expense
+### 11.1 Add an Expense
 
 1. Open the application in your browser.
 2. Fill in the date, category, amount, and optional note.
 3. Select Add.
 
-The form is validated in the browser and on the server. On success, the
-form clears and the list and summaries refresh.
+The form is validated in the browser and on the server. On success,
+the form clears and the list and summaries refresh.
 
-### View expenses
+### 11.2 View Expenses
 
-The expense list shows records in reverse chronological order. Each row
-shows the date, category, amount, and note. Each row includes a Delete
-control.
+The expense list shows records in reverse chronological order. Each
+row shows the date, category, amount, and note. Each row includes a
+Delete control.
 
-### Delete an expense
+### 11.3 Delete an Expense
 
 1. Select Delete on a row.
 2. Confirm the prompt.
 
 On success, the row is removed and the summaries recalculate.
 
-### Filter the list
+### 11.4 Filter the List
 
 Use the category and month filters. Filtering combines both fields:
-category AND month, each optional. Filtering is performed in the browser
-on data already loaded, so no extra requests are needed.
+category AND month, each optional. Filtering is performed in the
+browser on data already loaded, so no extra requests are needed.
 
-### View summaries
+### 11.5 View Summaries
 
 The application shows two summaries:
 
@@ -252,14 +261,15 @@ detected and reported.
 
 - All input is validated and sanitized in PHP before storage.
 - Output is escaped when rendered to prevent markup injection.
-- File writes use locking to avoid corruption from concurrent requests.
+- File writes use locking to avoid corruption from concurrent
+  requests.
 - The data file is not placed in a publicly served directory if the
-  server configuration allows moving it outside the web root. If it must
-  remain in the web root, PHP blocks direct access through the entry
-  point design.
+  server configuration allows moving it outside the web root. If it
+  must remain in the web root, PHP blocks direct access through the
+  entry point design.
 
-I cannot confirm behavior under concurrent multi-user access beyond the
-protection offered by file locking.
+I cannot confirm behavior under concurrent multi-user access beyond
+the protection offered by file locking.
 
 ## 14. Accessibility and Responsive Design
 
@@ -276,23 +286,23 @@ sizes. The following practices are applied:
 - Responsive layout that prevents horizontal overflow on smaller
   screens.
 
-Full compliance with any specific accessibility standard has not been
-verified. I cannot confirm conformance without a manual audit and
-assistive technology testing.
+Full compliance with any specific accessibility standard has not
+been verified. I cannot confirm conformance without a manual audit
+and assistive technology testing.
 
 ## 15. Known Limitations
 
 - The application assumes PHP is installed and running locally.
-- The application assumes the web server process has write permission
-  for the data file location.
+- The application assumes the web server process has write
+  permission for the data file location.
 - The application does not scale to large data sets, since JSON is
   rewritten on each change.
-- The application does not include user accounts, multi-user support,
-  import or export, charts, or external notifications. These are
-  excluded to keep the project small and within the stated file and
-  technology limits.
-- I cannot confirm behavior under concurrent multi-user access beyond
-  the protection offered by file locking.
+- The application does not include user accounts, multi-user
+  support, import or export, charts, or external notifications.
+  These are excluded to keep the project small and within the stated
+  file and technology limits.
+- I cannot confirm behavior under concurrent multi-user access
+  beyond the protection offered by file locking.
 
 ## 16. Contributing
 
@@ -306,8 +316,8 @@ Contributions should follow the project conventions:
   formatting.
 - Include a change summary when submitting updates.
 
-To report a problem or propose a change, please submit a pull request or
-open an issue on the corresponding GitHub repository.
+To report a problem or propose a change, please submit a pull request
+or open an issue on the corresponding GitHub repository.
 
 ## 17. Disclaimer
 
