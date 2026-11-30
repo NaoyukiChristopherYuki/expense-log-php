@@ -5,7 +5,8 @@
  * PURPOSE:
  * Defines the complete visual presentation, layout, typography,
  * responsive behavior, sticky header and footer, and styling of
- * all website components for Expense Manager.
+ * all website components for Expense Manager. Includes a
+ * negative-bar style used by the monthly comparison chart.
  * ****************************
  */
 
@@ -60,7 +61,6 @@ body
     line-height: 1.5;
     color: var(--color-text);
     background: var(--color-bg);
-    /* Reserve space for the sticky footer. */
     padding-bottom: var(--footer-height);
 }
 
@@ -100,7 +100,6 @@ textarea:focus-visible
     border-radius: 4px;
 }
 
-/* Skip link for keyboard and screen reader users. */
 .skip-link
 {
     position: absolute;
@@ -118,7 +117,6 @@ textarea:focus-visible
     top: var(--space-md);
 }
 
-/* Utility */
 .visually-hidden
 {
     position: absolute;
@@ -131,12 +129,6 @@ textarea:focus-visible
     white-space: nowrap;
     border: 0;
 }
-
-/* ---------------------------------------------------------------
-   Header: sticky, always visible at the top of the viewport.
-   The scroll-padding-top on html reserves space so anchored
-   sections are not hidden under the header.
-   --------------------------------------------------------------- */
 
 .site-header
 {
@@ -230,10 +222,6 @@ textarea:focus-visible
     }
 }
 
-/* ---------------------------------------------------------------
-   Main content
-   --------------------------------------------------------------- */
-
 .site-main
 {
     max-width: var(--max-width);
@@ -262,7 +250,6 @@ textarea:focus-visible
     border-radius: var(--radius);
 }
 
-/* Dashboard grid */
 .dashboard-grid
 {
     display: grid;
@@ -307,7 +294,6 @@ textarea:focus-visible
     padding: var(--space-md);
 }
 
-/* Forms */
 .form-grid
 {
     display: grid;
@@ -394,7 +380,6 @@ button.secondary
 .message.error { color: var(--color-error); }
 .message.success { color: var(--color-success); }
 
-/* Filters */
 .filters
 {
     display: grid;
@@ -403,7 +388,6 @@ button.secondary
     margin-bottom: var(--space-md);
 }
 
-/* Tables */
 .table-wrap
 {
     overflow-x: auto;
@@ -451,7 +435,6 @@ button.secondary
     min-height: var(--touch-target);
 }
 
-/* Recent list */
 .recent-list
 {
     list-style: none;
@@ -473,7 +456,6 @@ button.secondary
 .recent-amount.income { color: var(--color-income); }
 .recent-amount.expense { color: var(--color-expense); }
 
-/* Bar charts */
 .bar-chart
 {
     list-style: none;
@@ -525,7 +507,17 @@ button.secondary
     padding: var(--space-sm) 0;
 }
 
-/* FAQ */
+/* Negative bars, used by the monthly comparison chart. */
+.bar-row-negative .bar-fill
+{
+    background: var(--color-expense);
+}
+
+.bar-row-negative .bar-value
+{
+    color: var(--color-expense);
+}
+
 .faq { border-top: 1px solid var(--color-border); }
 
 .faq-item { border-bottom: 1px solid var(--color-border); }
@@ -549,7 +541,6 @@ button.secondary
 
 .faq-panel { padding: 0 0 var(--space-md) 0; }
 
-/* Contact */
 .contact-grid
 {
     display: grid;
@@ -566,7 +557,6 @@ button.secondary
     margin: 0;
 }
 
-/* Legal */
 .legal-nav ul
 {
     list-style: none;
@@ -588,11 +578,6 @@ button.secondary
 }
 
 .legal-doc h3 { margin-top: 0; }
-
-/* ---------------------------------------------------------------
-   Footer: sticky at the bottom of the viewport. body padding
-   reserves space so the footer does not cover content.
-   --------------------------------------------------------------- */
 
 .site-footer
 {
@@ -617,7 +602,12 @@ button.secondary
 }
 
 .footer-name { font-weight: 600; margin: 0 0 var(--space-xs) 0; }
-.footer-tagline { color: var(--color-muted); margin: 0; font-size: 0.9rem; }
+.footer-tagline
+{
+    color: var(--color-muted);
+    margin: 0;
+    font-size: 0.9rem;
+}
 .footer-heading { font-size: 1rem; margin: 0 0 var(--space-xs) 0; }
 
 .footer-column ul

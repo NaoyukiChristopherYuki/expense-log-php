@@ -6,7 +6,8 @@
 // calculations, transaction management, navigation, dashboard
 // updates, reporting, budget handling, and interactive website
 // functionality for Expense Manager. Communicates with index.php
-// using fetch and JSON.
+// using fetch and JSON, and applies the fixes recorded in the
+// review document.
 // ****************************
 
 'use strict';
@@ -17,13 +18,18 @@
     // Configuration
     // -------------------------------------------------------------
 
-    // Symbol and locale per currency. Used only for display. The
-    // stored values are plain numbers.
     const CURRENCIES = {
         ZAR: { symbol: 'R', locale: 'en-ZA' },
         USD: { symbol: '$', locale: 'en-US' },
         EUR: { symbol: '\u20AC', locale: 'de-DE' }
     };
+
+    // Amount pattern shared with the server: up to nine integer
+    // digits and up to two decimals.
+    const AMOUNT_PATTERN = /^\d{1,9}(\.\d{1,2})?$/;
+
+    // Month pattern shared with the server: 01 through 12.
+    const MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
 
     // -------------------------------------------------------------
     // State
@@ -112,6 +118,39 @@
         }, 0);
     }
 
+    // Stable ordering helper: newest date first, then by
+    // createdAt descending so equal dates do not swap between
+    // renders.
+    function compareByDateDesc(a, b)
+    {
+        if (a.date !== b.date)
+        {
+            return a.date < b.date ? 1 : -1;
+        }
+        const aCreated = String(a.createdAt || '');
+        const bCreated = String(b.createdAt || '');
+        if (aCreated !== bCreated)
+        {
+            return aCreated < bCreated ? 1 : -1;
+        }
+        return 0;
+    }
+
+    function compareByDateAsc(a, b)
+    {
+        if (a.date !== b.date)
+        {
+            return a.date < b.date ? -1 : 1;
+        }
+        const aCreated = String(a.createdAt || '');
+        const bCreated = String(b.createdAt || '');
+        if (aCreated !== bCreated)
+        {
+            return aCreated < bCreated ? -1 : 1;
+        }
+        return 0;
+    }
+
     // -------------------------------------------------------------
     // API
     // -------------------------------------------------------------
@@ -156,6 +195,19 @@
         state.budgets = data.budgets && typeof data.budgets === 'object'
             ? data.budgets
             : {};
+        const settings = data.settings && typeof data.settings === 'object'
+            ? data.settings
+            : {};
+        state.currency = CURRENCIES[settings.currency]
+            ? settings.currency
+            : 'ZAR';
+        // Keep the settings select in sync with the loaded
+        // currency, so the user sees the persisted value.
+        const select = $('settings-currency');
+        if (select)
+        {
+            select.value = state.currency;
+        }
         renderEverything();
     }
 
@@ -260,11 +312,11 @@
         {
             return 'Description exceeds 120 characters.';
         }
-        if (!/^\d+(\.\d{1,2})?$/.test(payload.amount.trim())
+        if (!AMOUNT_PATTERN.test(payload.amount.trim())
             || Number(payload.amount) <= 0)
         {
-            return 'Amount must be a positive number with up to two ' +
-                'decimals.';
+            return 'Amount must be a positive number with up to ' +
+                'nine integer digits and two decimals.';
         }
         if (!/^\d{4}-\d{2}-\d{2}$/.test(payload.date.trim()))
         {
@@ -456,18 +508,20 @@
                 const category = $('budget-category').value;
                 const month = $('budget-month').value;
                 const amount = $('budget-amount').value;
-                if (!/^\d{4}-\d{2}$/.test(month))
+                if (!MONTH_PATTERN.test(month))
                 {
                     setStatus(message,
-                        'Month must use the YYYY-MM format.', true);
+                        'Month must use the YYYY-MM format and ' +
+                        'a month from 01 to 12.', true);
                     return;
                 }
-                if (!/^\d+(\.\d{1,2})?$/.test(amount)
+                if (!AMOUNT_PATTERN.test(amount)
                     || Number(amount) <= 0)
                 {
                     setStatus(message,
                         'Budget amount must be a positive number ' +
-                        'with up to two decimals.', true);
+                        'with up to nine integer digits and two ' +
+                        'decimals.', true);
                     return;
                 }
                 try
@@ -493,8 +547,6 @@
 
     function setupSettingsForm()
     {
-        $('settings-currency').value = state.currency;
-
         $('settings-form').addEventListener('submit',
             async function (event)
             {
@@ -563,22 +615,36 @@
         });
 
         const sort = $('filter-sort').value;
-        filtered.sort(function (a, b)
+        if (sort === 'amount-asc')
         {
-            if (sort === 'amount-asc')
+            filtered.sort(function (a, b)
             {
-                return a.amount - b.amount;
-            }
-            if (sort === 'amount-desc')
+                if (a.amount !== b.amount)
+                {
+                    return a.amount - b.amount;
+                }
+                return compareByDateDesc(a, b);
+            });
+        }
+        else if (sort === 'amount-desc')
+        {
+            filtered.sort(function (a, b)
             {
-                return b.amount - a.amount;
-            }
-            if (sort === 'date-asc')
-            {
-                return a.date < b.date ? -1 : 1;
-            }
-            return a.date > b.date ? -1 : 1;
-        });
+                if (a.amount !== b.amount)
+                {
+                    return b.amount - a.amount;
+                }
+                return compareByDateDesc(a, b);
+            });
+        }
+        else if (sort === 'date-asc')
+        {
+            filtered.sort(compareByDateAsc);
+        }
+        else
+        {
+            filtered.sort(compareByDateDesc);
+        }
 
         return filtered;
     }
@@ -659,7 +725,7 @@
     // Rendering: dashboard
     // -------------------------------------------------------------
 
-    function renderDashboard()
+    function computeTotals()
     {
         const list = state.transactions;
         const income = sumBy(
@@ -691,17 +757,44 @@
             },
             function (r) { return Number(r.amount); }
         );
+        const monthBudgets = state.budgets[month] || {};
+        const monthBudgetTotal = Object.keys(monthBudgets).reduce(
+            function (total, key)
+            {
+                return total + (Number(monthBudgets[key]) || 0);
+            },
+            0
+        );
 
-        $('card-balance').textContent = formatMoney(income - expense);
-        $('card-income').textContent = formatMoney(income);
-        $('card-expense').textContent = formatMoney(expense);
+        return {
+            income: income,
+            expense: expense,
+            balance: income - expense,
+            monthIncome: monthIncome,
+            monthExpense: monthExpense,
+            monthBudgetTotal: monthBudgetTotal
+        };
+    }
+
+    function renderDashboard()
+    {
+        const totals = computeTotals();
+
+        $('card-balance').textContent =
+            formatMoney(totals.balance);
+        $('card-income').textContent =
+            formatMoney(totals.income);
+        $('card-expense').textContent =
+            formatMoney(totals.expense);
+        // "Available After Budgets" is balance minus the total of
+        // this month's budgets. It is not the same as Balance.
         $('card-available').textContent = formatMoney(
-            income - expense
+            totals.balance - totals.monthBudgetTotal
         );
         $('card-month-expense').textContent =
-            formatMoney(monthExpense);
+            formatMoney(totals.monthExpense);
         $('card-month-income').textContent =
-            formatMoney(monthIncome);
+            formatMoney(totals.monthIncome);
 
         renderRecent();
         renderCategoryChart();
@@ -714,12 +807,9 @@
         const listElement = $('recent-list');
         const message = $('recent-message');
         listElement.innerHTML = '';
-        const sorted = state.transactions.slice().sort(
-            function (a, b)
-            {
-                return a.date > b.date ? -1 : 1;
-            }
-        ).slice(0, 5);
+        const sorted = state.transactions.slice()
+            .sort(compareByDateDesc)
+            .slice(0, 5);
 
         if (sorted.length === 0)
         {
@@ -743,9 +833,12 @@
         });
     }
 
-    // Build a simple horizontal bar chart into a list element.
-    // Each row shows a label, a bar sized as a percentage of the
-    // maximum value, and the formatted value.
+    // Build a horizontal bar chart. Each row shows a label, a bar
+    // sized from the absolute value as a percentage of the
+    // largest absolute value, and the formatted value. A row
+    // class marks negative values so they can be styled
+    // differently. This is the fix for the "monthly net chart
+    // cannot show a loss" finding.
     function renderBarChart(element, rows, emptyMessage)
     {
         element.innerHTML = '';
@@ -759,15 +852,18 @@
         }
         const max = rows.reduce(function (best, row)
         {
-            return Math.max(best, row.value);
+            return Math.max(best, Math.abs(row.value));
         }, 0);
         const safeMax = max > 0 ? max : 1;
 
         rows.forEach(function (row)
         {
-            const width = Math.round((row.value / safeMax) * 100);
+            const magnitude = Math.abs(row.value);
+            const width = Math.round((magnitude / safeMax) * 100);
+            const isNegative = row.value < 0;
             const li = document.createElement('li');
-            li.className = 'bar-row';
+            li.className = 'bar-row' +
+                (isNegative ? ' bar-row-negative' : '');
             li.innerHTML =
                 '<span class="bar-label">' +
                 escapeText(row.label) + '</span>' +
@@ -781,7 +877,9 @@
         });
     }
 
-    function renderCategoryChart()
+    // Shared category aggregation used by both the dashboard and
+    // the report panel.
+    function categoryTotals()
     {
         const totals = {};
         state.transactions.forEach(function (record)
@@ -793,36 +891,38 @@
             totals[record.category] =
                 (totals[record.category] || 0) + Number(record.amount);
         });
-        const rows = Object.keys(totals).sort().map(
-            function (name)
-            {
-                return { label: name, value: totals[name] };
-            }
-        );
+        return Object.keys(totals).sort().map(function (name)
+        {
+            return { label: name, value: totals[name] };
+        });
+    }
+
+    function renderCategoryChart()
+    {
         renderBarChart(
             $('category-chart'),
-            rows,
+            categoryTotals(),
+            'No expenses recorded.'
+        );
+    }
+
+    function renderCategoryChartInto(elementId)
+    {
+        renderBarChart(
+            $(elementId),
+            categoryTotals(),
             'No expenses recorded.'
         );
     }
 
     function renderIncomeExpenseChart()
     {
-        const income = sumBy(
-            state.transactions,
-            function (r) { return r.type === 'income'; },
-            function (r) { return Number(r.amount); }
-        );
-        const expense = sumBy(
-            state.transactions,
-            function (r) { return r.type === 'expense'; },
-            function (r) { return Number(r.amount); }
-        );
+        const totals = computeTotals();
         renderBarChart(
             $('income-expense-chart'),
             [
-                { label: 'Income', value: income },
-                { label: 'Expenses', value: expense }
+                { label: 'Income', value: totals.income },
+                { label: 'Expenses', value: totals.expense }
             ],
             'No transactions recorded.'
         );
@@ -923,8 +1023,6 @@
             {
                 return date.slice(0, 4);
             }
-            // Week: ISO week identifier as year-Www. Uses a simple
-            // calculation based on the Thursday of the week.
             const d = new Date(date + 'T00:00:00Z');
             const day = d.getUTCDay() || 7;
             d.setUTCDate(d.getUTCDate() + 4 - day);
@@ -937,31 +1035,6 @@
             return d.getUTCFullYear() + '-W' +
                 String(week).padStart(2, '0');
         });
-        renderBarChart(
-            $(elementId),
-            rows,
-            'No expenses recorded.'
-        );
-    }
-
-    function renderCategoryChartInto(elementId)
-    {
-        const totals = {};
-        state.transactions.forEach(function (record)
-        {
-            if (record.type !== 'expense')
-            {
-                return;
-            }
-            totals[record.category] =
-                (totals[record.category] || 0) + Number(record.amount);
-        });
-        const rows = Object.keys(totals).sort().map(
-            function (name)
-            {
-                return { label: name, value: totals[name] };
-            }
-        );
         renderBarChart(
             $(elementId),
             rows,

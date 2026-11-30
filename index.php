@@ -8,11 +8,16 @@
 // transaction management, information sections, legal sections,
 // and navigation. Serves the HTML document and handles JSON API
 // requests from app.js. Persists records to a JSON data file
-// using file locking. Performs authoritative server-side
+// using an exclusive lock held across the whole read, modify,
+// and write cycle. Performs authoritative server-side
 // validation of all incoming input.
 // ****************************
 
 declare(strict_types=1);
+
+// ---------------------------------------------------------------------
+// Configuration
+// ---------------------------------------------------------------------
 
 // Allowed expense categories.
 $EXPENSE_CATEGORIES = [
@@ -48,13 +53,39 @@ $PAYMENT_METHODS = [
 // Allowed currencies. ZAR is the initial currency.
 $CURRENCIES = ['ZAR', 'USD', 'EUR'];
 
-// Note length limit.
+// Note and description length limits. Length is measured in
+// Unicode code points via a PCRE pattern, so the mbstring
+// extension is not required.
 const NOTE_MAX_LENGTH = 300;
+const DESCRIPTION_MAX_LENGTH = 120;
 
-// Data file path. Created at runtime if missing. This is not a
-// source file. It is written by PHP.
-$DATA_DIR = __DIR__ . '/data';
-$DATA_FILE = $DATA_DIR . '/records.json';
+// Data file path. It is placed outside the web root by default so
+// that the web server cannot serve it directly. A parent-directory
+// fallback is used when the project is at a filesystem root.
+$PARENT = dirname(__DIR__);
+$WEB_ROOT = __DIR__;
+$DEFAULT_DIR = $PARENT . '/expense-data';
+$DEFAULT_FILE = $DEFAULT_DIR . '/records.json';
+
+// Fallback only for environments where dirname(__DIR__) equals the
+// project directory itself. In that rare case, keep the file inside
+// the project to avoid writing outside it.
+if ($PARENT === $WEB_ROOT)
+{
+    $DEFAULT_DIR = __DIR__ . '/data';
+    $DEFAULT_FILE = $DEFAULT_DIR . '/records.json';
+}
+
+// Legacy files from earlier deliveries or the overview. If a
+// legacy file exists and the new file does not, it is imported on
+// first run. Nothing is deleted.
+$LEGACY_FILES = [
+    __DIR__ . '/data/expenses.json',
+    __DIR__ . '/data/records.json'
+];
+
+$DATA_DIR = $DEFAULT_DIR;
+$DATA_FILE = $DEFAULT_FILE;
 
 // API dispatch.
 if (isset($_GET['action']))
@@ -63,6 +94,7 @@ if (isset($_GET['action']))
         $_GET['action'],
         $DATA_FILE,
         $DATA_DIR,
+        $LEGACY_FILES,
         $EXPENSE_CATEGORIES,
         $INCOME_CATEGORIES,
         $PAYMENT_METHODS,
@@ -94,50 +126,246 @@ function e(string $value): string
     );
 }
 
-// Read records from the JSON data file. Returns an array with two
-// keys: transactions (list) and budgets (associative). Missing
-// structures are replaced with safe defaults.
-function read_store(string $data_file): array
+// Return the number of Unicode code points in a string without
+// requiring the mbstring extension. json_decode has already
+// rejected invalid UTF-8 for API inputs, so the /u modifier is
+// safe here. If the pattern fails for any reason, fall back to
+// the byte length, which is an upper bound.
+function utf8_length(string $value): int
 {
-    $empty = ['transactions' => [], 'budgets' => []];
-
-    if (!file_exists($data_file))
+    $count = preg_match_all('/./su', $value, $matches);
+    if ($count === false)
     {
-        return $empty;
+        return strlen($value);
     }
+    return $count;
+}
 
-    $raw = file_get_contents($data_file);
+// Build an empty store structure.
+function empty_store(): array
+{
+    return [
+        'transactions' => [],
+        'budgets' => [],
+        'settings' => ['currency' => 'ZAR']
+    ];
+}
 
-    if ($raw === false || trim($raw) === '')
-    {
-        return $empty;
-    }
-
-    $decoded = json_decode($raw, true);
-
-    if (!is_array($decoded))
-    {
-        return $empty;
-    }
-
+// Normalize a decoded store, filling any missing keys with safe
+// defaults. Unknown keys are dropped.
+function normalize_store(array $decoded): array
+{
     $transactions = isset($decoded['transactions'])
         && is_array($decoded['transactions'])
         ? $decoded['transactions']
         : [];
-
     $budgets = isset($decoded['budgets'])
         && is_array($decoded['budgets'])
         ? $decoded['budgets']
         : [];
+    $settings = isset($decoded['settings'])
+        && is_array($decoded['settings'])
+        ? $decoded['settings']
+        : [];
+    $currency = isset($settings['currency'])
+        && is_string($settings['currency'])
+        ? $settings['currency']
+        : 'ZAR';
 
     return [
         'transactions' => $transactions,
-        'budgets' => $budgets
+        'budgets' => $budgets,
+        'settings' => ['currency' => $currency]
     ];
 }
 
-// Write the store back to the data file using locking.
-function write_store(string $data_file, array $store): bool
+// Decode a JSON string into a normalized store. Throws on a
+// non-empty unreadable payload so callers never overwrite real
+// data with an empty store by accident.
+function decode_store_or_throw(string $raw): array
+{
+    $decoded = json_decode($raw, true);
+
+    if (!is_array($decoded))
+    {
+        throw new RuntimeException(
+            'The data file is not valid JSON and cannot be read.'
+        );
+    }
+
+    return normalize_store($decoded);
+}
+
+// Read the store. If the file does not exist, return an empty
+// store. If the file exists but is unreadable or not an array,
+// throw. This is the fix for the "one unreadable file wipes all
+// records" finding.
+function read_store(string $data_file): array
+{
+    if (!file_exists($data_file))
+    {
+        return empty_store();
+    }
+
+    $raw = file_get_contents($data_file);
+
+    if ($raw === false)
+    {
+        throw new RuntimeException(
+            'The data file could not be read.'
+        );
+    }
+
+    if (trim($raw) === '')
+    {
+        return empty_store();
+    }
+
+    return decode_store_or_throw($raw);
+}
+
+// Ensure the data directory exists and is writable.
+function ensure_data_dir(string $data_dir): void
+{
+    if (!is_dir($data_dir))
+    {
+        if (!mkdir($data_dir, 0775, true) && !is_dir($data_dir))
+        {
+            throw new RuntimeException(
+                'Could not create the data directory.'
+            );
+        }
+    }
+}
+
+// Import a legacy file exactly once, on first run, when the
+// target file does not yet exist. The legacy file is left in
+// place. It is not deleted.
+function maybe_import_legacy(
+    string $data_file,
+    array $legacy_files
+): void
+{
+    if (file_exists($data_file))
+    {
+        return;
+    }
+
+    foreach ($legacy_files as $legacy)
+    {
+        if (!file_exists($legacy))
+        {
+            continue;
+        }
+
+        $raw = file_get_contents($legacy);
+
+        if ($raw === false || trim($raw) === '')
+        {
+            continue;
+        }
+
+        $decoded = json_decode($raw, true);
+
+        if (!is_array($decoded))
+        {
+            continue;
+        }
+
+        // If the legacy file is a bare list of records, wrap it
+        // in the current structure. Converted records get the
+        // fields the current schema needs, with conservative
+        // defaults where the legacy record is missing them.
+        if (array_is_list($decoded))
+        {
+            $converted = [];
+            foreach ($decoded as $item)
+            {
+                if (!is_array($item))
+                {
+                    continue;
+                }
+                $converted[] = convert_legacy_record($item);
+            }
+            $decoded = [
+                'transactions' => $converted,
+                'budgets' => [],
+                'settings' => ['currency' => 'ZAR']
+            ];
+        }
+
+        $store = normalize_store($decoded);
+
+        // Only import if there is something to import.
+        if (count($store['transactions']) === 0
+            && count($store['budgets']) === 0)
+        {
+            continue;
+        }
+
+        ensure_data_dir(dirname($data_file));
+        write_store_atomic($data_file, $store);
+        return;
+    }
+}
+
+// Convert one legacy record to the current schema. Fields that
+// the legacy schema did not have are filled with conservative
+// defaults. This is a best-effort import; the operator should
+// review the imported records.
+function convert_legacy_record(array $item): array
+{
+    $id = isset($item['id']) && is_string($item['id'])
+        ? $item['id']
+        : bin2hex(random_bytes(8));
+    $date = isset($item['date']) && is_string($item['date'])
+        ? $item['date']
+        : gmdate('Y-m-d');
+    $category = isset($item['category'])
+        && is_string($item['category'])
+        ? $item['category']
+        : 'Other';
+    $amount = isset($item['amount']) ? (float)$item['amount'] : 0.0;
+    $note = isset($item['note']) && is_string($item['note'])
+        ? $item['note']
+        : '';
+    $description = isset($item['description'])
+        && is_string($item['description'])
+        && $item['description'] !== ''
+        ? $item['description']
+        : ($note !== '' ? $note : 'Imported record');
+    $method = isset($item['method']) && is_string($item['method'])
+        ? $item['method']
+        : 'Other';
+    $type = isset($item['type']) && $item['type'] === 'income'
+        ? 'income'
+        : 'expense';
+    $now = gmdate('c');
+
+    return [
+        'id' => $id,
+        'type' => $type,
+        'description' => $description,
+        'amount' => $amount,
+        'category' => $category,
+        'date' => $date,
+        'method' => $method,
+        'note' => $note,
+        'createdAt' => isset($item['createdAt'])
+            && is_string($item['createdAt'])
+            ? $item['createdAt']
+            : $now,
+        'updatedAt' => isset($item['updatedAt'])
+            && is_string($item['updatedAt'])
+            ? $item['updatedAt']
+            : $now
+    ];
+}
+
+// Atomic write that does not depend on a reader lock. Used only
+// for the one-time import path, where no concurrent writer is
+// expected.
+function write_store_atomic(string $data_file, array $store): void
 {
     $json = json_encode(
         $store,
@@ -146,12 +374,123 @@ function write_store(string $data_file, array $store): bool
 
     if ($json === false)
     {
-        return false;
+        throw new RuntimeException(
+            'Could not encode the data as JSON.'
+        );
     }
 
     $result = file_put_contents($data_file, $json, LOCK_EX);
 
-    return $result !== false;
+    if ($result === false)
+    {
+        throw new RuntimeException(
+            'Could not write the data file.'
+        );
+    }
+}
+
+// Perform an exclusive read-modify-write transaction. This is the
+// single helper all writers use. The lock is held from the read
+// through the write, which is the fix for the "two requests at
+// the same time lose records" finding.
+//
+// $mutator receives the current store by reference and may modify
+// it. It may throw to abort. If it throws, no write occurs.
+// Returns whatever $mutator returns.
+function mutate_store(
+    string $data_file,
+    string $data_dir,
+    callable $mutator
+)
+{
+    ensure_data_dir($data_dir);
+
+    $handle = fopen($data_file, 'c+');
+
+    if ($handle === false)
+    {
+        throw new RuntimeException(
+            'Could not open the data file for writing.'
+        );
+    }
+
+    try
+    {
+        if (!flock($handle, LOCK_EX))
+        {
+            throw new RuntimeException(
+                'Could not acquire an exclusive lock on the data ' .
+                'file.'
+            );
+        }
+
+        $raw = stream_get_contents($handle);
+
+        if ($raw === false)
+        {
+            throw new RuntimeException(
+                'Could not read the data file.'
+            );
+        }
+
+        $store = trim($raw) === ''
+            ? empty_store()
+            : decode_store_or_throw($raw);
+
+        $result = $mutator($store);
+
+        $json = json_encode(
+            $store,
+            JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES
+        );
+
+        if ($json === false)
+        {
+            throw new RuntimeException(
+                'Could not encode the data as JSON.'
+            );
+        }
+
+        if (!ftruncate($handle, 0))
+        {
+            throw new RuntimeException(
+                'Could not truncate the data file.'
+            );
+        }
+
+        if (!rewind($handle))
+        {
+            throw new RuntimeException(
+                'Could not rewind the data file.'
+            );
+        }
+
+        if (fwrite($handle, $json) === false)
+        {
+            throw new RuntimeException(
+                'Could not write the data file.'
+            );
+        }
+
+        if (!fflush($handle))
+        {
+            throw new RuntimeException(
+                'Could not flush the data file.'
+            );
+        }
+
+        if (!flock($handle, LOCK_UN))
+        {
+            // Unlock failure is not treated as fatal; the handle
+            // is closed below, which releases the lock.
+        }
+
+        return $result;
+    }
+    finally
+    {
+        fclose($handle);
+    }
 }
 
 // Send a JSON response and end the request.
@@ -180,11 +519,22 @@ function is_valid_date(string $value): bool
     return checkdate((int)$parts[1], (int)$parts[2], (int)$parts[0]);
 }
 
+// Validate a YYYY-MM month string. Months are 01 through 12.
+function is_valid_month(string $value): bool
+{
+    return preg_match(
+        '/^\d{4}-(0[1-9]|1[0-2])$/',
+        $value
+    ) === 1;
+}
+
 // Validate an amount string as a positive number with at most two
-// decimal places. Returns the float value or null on failure.
+// decimal places and at most nine integer digits. Returns the
+// float value or null on failure. The nine-digit cap prevents the
+// float overflow that the review found.
 function parse_amount(string $value): ?float
 {
-    if (preg_match('/^\d+(\.\d{1,2})?$/', $value) !== 1)
+    if (preg_match('/^\d{1,9}(\.\d{1,2})?$/', $value) !== 1)
     {
         return null;
     }
@@ -199,6 +549,32 @@ function parse_amount(string $value): ?float
     return round($amount, 2);
 }
 
+// Reject requests whose body is not application/json. Browsers
+// cannot send this Content-Type cross-site without a CORS
+// preflight, which a foreign site will not pass. This is a
+// practical mitigation, not a complete authorization mechanism.
+function require_json_body(): void
+{
+    $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+
+    if ($method !== 'POST')
+    {
+        return;
+    }
+
+    $content_type = $_SERVER['CONTENT_TYPE'] ?? '';
+    $normalized = strtolower(trim($content_type));
+
+    if (strpos($normalized, 'application/json') !== 0)
+    {
+        send_json(415, [
+            'ok' => false,
+            'error' => 'Requests must use application/json.'
+        ]);
+        exit;
+    }
+}
+
 // ---------------------------------------------------------------------
 // API handling
 // ---------------------------------------------------------------------
@@ -207,6 +583,7 @@ function handle_api(
     string $action,
     string $data_file,
     string $data_dir,
+    array $legacy_files,
     array $expense_categories,
     array $income_categories,
     array $payment_methods,
@@ -215,6 +592,11 @@ function handle_api(
 {
     try
     {
+        require_json_body();
+
+        // One-time import of legacy data, on first run only.
+        maybe_import_legacy($data_file, $legacy_files);
+
         switch ($action)
         {
             case 'list':
@@ -222,7 +604,8 @@ function handle_api(
                 send_json(200, [
                     'ok' => true,
                     'transactions' => $store['transactions'],
-                    'budgets' => $store['budgets']
+                    'budgets' => $store['budgets'],
+                    'settings' => $store['settings']
                 ]);
                 return;
 
@@ -237,7 +620,7 @@ function handle_api(
                 return;
 
             case 'delete-transaction':
-                delete_transaction($data_file);
+                delete_transaction($data_file, $data_dir);
                 return;
 
             case 'save-budget':
@@ -249,7 +632,11 @@ function handle_api(
                 return;
 
             case 'save-settings':
-                save_settings($data_file, $data_dir, $currencies);
+                save_settings(
+                    $data_file,
+                    $data_dir,
+                    $currencies
+                );
                 return;
 
             default:
@@ -262,6 +649,9 @@ function handle_api(
     }
     catch (Throwable $e)
     {
+        // Log the real cause for the operator and return a
+        // generic message to the client.
+        error_log('expense-manager: ' . $e->getMessage());
         send_json(500, [
             'ok' => false,
             'error' => 'Server error while processing the request.'
@@ -269,8 +659,8 @@ function handle_api(
     }
 }
 
-// Add or update a transaction. When an id is supplied, the existing
-// record is replaced in place.
+// Add or update a transaction. When an id is supplied, the
+// existing record is replaced in place.
 function save_transaction(
     string $data_file,
     string $data_dir,
@@ -334,11 +724,12 @@ function save_transaction(
         return;
     }
 
-    if (mb_strlen($description) > 120)
+    if (utf8_length($description) > DESCRIPTION_MAX_LENGTH)
     {
         send_json(400, [
             'ok' => false,
-            'error' => 'Description exceeds 120 characters.'
+            'error' => 'Description exceeds ' .
+                DESCRIPTION_MAX_LENGTH . ' characters.'
         ]);
         return;
     }
@@ -350,7 +741,7 @@ function save_transaction(
         send_json(400, [
             'ok' => false,
             'error' => 'Amount must be a positive number with up to ' .
-                'two decimals.'
+                'nine integer digits and two decimals.'
         ]);
         return;
     }
@@ -386,7 +777,7 @@ function save_transaction(
         return;
     }
 
-    if (mb_strlen($note) > NOTE_MAX_LENGTH)
+    if (utf8_length($note) > NOTE_MAX_LENGTH)
     {
         send_json(400, [
             'ok' => false,
@@ -396,85 +787,87 @@ function save_transaction(
         return;
     }
 
-    if (!is_dir($data_dir))
-    {
-        if (!mkdir($data_dir, 0775, true) && !is_dir($data_dir))
-        {
-            send_json(500, [
-                'ok' => false,
-                'error' => 'Could not create the data directory.'
-            ]);
-            return;
-        }
-    }
-
-    $store = read_store($data_file);
-    $transactions = $store['transactions'];
     $now = gmdate('c');
+    $saved = null;
 
-    $record = [
-        'id' => $id !== '' ? $id : bin2hex(random_bytes(8)),
-        'type' => $type,
-        'description' => $description,
-        'amount' => $amount,
-        'category' => $category,
-        'date' => $date,
-        'method' => $method,
-        'note' => $note,
-        'createdAt' => $now,
-        'updatedAt' => $now
-    ];
-
-    $found = false;
-
-    if ($id !== '')
-    {
-        foreach ($transactions as $index => $existing)
+    mutate_store(
+        $data_file,
+        $data_dir,
+        function (array &$store) use (
+            $id,
+            $type,
+            $description,
+            $amount,
+            $category,
+            $date,
+            $method,
+            $note,
+            $now,
+            &$saved
+        ): void
         {
-            if (isset($existing['id']) && $existing['id'] === $id)
+            $transactions = $store['transactions'];
+
+            $record = [
+                'id' => $id !== ''
+                    ? $id
+                    : bin2hex(random_bytes(8)),
+                'type' => $type,
+                'description' => $description,
+                'amount' => $amount,
+                'category' => $category,
+                'date' => $date,
+                'method' => $method,
+                'note' => $note,
+                'createdAt' => $now,
+                'updatedAt' => $now
+            ];
+
+            if ($id !== '')
             {
-                $record['createdAt'] = isset($existing['createdAt'])
-                    ? $existing['createdAt']
-                    : $now;
-                $transactions[$index] = $record;
-                $found = true;
-                break;
+                $found = false;
+                foreach ($transactions as $index => $existing)
+                {
+                    if (isset($existing['id'])
+                        && $existing['id'] === $id)
+                    {
+                        $record['createdAt'] =
+                            isset($existing['createdAt'])
+                            ? $existing['createdAt']
+                            : $now;
+                        $transactions[$index] = $record;
+                        $found = true;
+                        break;
+                    }
+                }
+                if (!$found)
+                {
+                    throw new RuntimeException(
+                        'Transaction to update was not found.'
+                    );
+                }
             }
+            else
+            {
+                $transactions[] = $record;
+            }
+
+            $store['transactions'] = $transactions;
+            $saved = $record;
         }
-
-        if (!$found)
-        {
-            send_json(404, [
-                'ok' => false,
-                'error' => 'Transaction to update was not found.'
-            ]);
-            return;
-        }
-    }
-    else
-    {
-        $transactions[] = $record;
-    }
-
-    $store['transactions'] = $transactions;
-
-    if (!write_store($data_file, $store))
-    {
-        send_json(500, [
-            'ok' => false,
-            'error' => 'Could not write the data file.'
-        ]);
-        return;
-    }
+    );
 
     send_json(200, [
         'ok' => true,
-        'transaction' => $record
+        'transaction' => $saved
     ]);
 }
 
 // Delete a transaction by id.
-function delete_transaction(string $data_file): void
+function delete_transaction(
+    string $data_file,
+    string $data_dir
+): void
 {
     $body = file_get_contents('php://input');
     $input = json_decode($body, true);
@@ -499,46 +892,36 @@ function delete_transaction(string $data_file): void
         return;
     }
 
-    $store = read_store($data_file);
-    $filtered = [];
-    $found = false;
-
-    foreach ($store['transactions'] as $record)
-    {
-        if (isset($record['id']) && $record['id'] === $id)
+    mutate_store(
+        $data_file,
+        $data_dir,
+        function (array &$store) use ($id): void
         {
-            $found = true;
-            continue;
+            $filtered = [];
+            $found = false;
+            foreach ($store['transactions'] as $record)
+            {
+                if (isset($record['id']) && $record['id'] === $id)
+                {
+                    $found = true;
+                    continue;
+                }
+                $filtered[] = $record;
+            }
+            if (!$found)
+            {
+                throw new RuntimeException(
+                    'Transaction was not found.'
+                );
+            }
+            $store['transactions'] = $filtered;
         }
-
-        $filtered[] = $record;
-    }
-
-    if (!$found)
-    {
-        send_json(404, [
-            'ok' => false,
-            'error' => 'Transaction was not found.'
-        ]);
-        return;
-    }
-
-    $store['transactions'] = $filtered;
-
-    if (!write_store($data_file, $store))
-    {
-        send_json(500, [
-            'ok' => false,
-            'error' => 'Could not write the data file.'
-        ]);
-        return;
-    }
+    );
 
     send_json(200, ['ok' => true, 'id' => $id]);
 }
 
-// Save a monthly budget for an expense category. The month is in
-// YYYY-MM format and the amount is a positive number.
+// Save a monthly budget for an expense category.
 function save_budget(
     string $data_file,
     string $data_dir,
@@ -576,11 +959,12 @@ function save_budget(
         return;
     }
 
-    if (preg_match('/^\d{4}-\d{2}$/', $month) !== 1)
+    if (!is_valid_month($month))
     {
         send_json(400, [
             'ok' => false,
-            'error' => 'Month must use the YYYY-MM format.'
+            'error' => 'Month must use the YYYY-MM format and ' .
+                'a month from 01 to 12.'
         ]);
         return;
     }
@@ -592,42 +976,30 @@ function save_budget(
         send_json(400, [
             'ok' => false,
             'error' => 'Budget amount must be a positive number ' .
-                'with up to two decimals.'
+                'with up to nine integer digits and two decimals.'
         ]);
         return;
     }
 
-    if (!is_dir($data_dir))
-    {
-        if (!mkdir($data_dir, 0775, true) && !is_dir($data_dir))
+    mutate_store(
+        $data_file,
+        $data_dir,
+        function (array &$store) use (
+            $category,
+            $month,
+            $amount
+        ): void
         {
-            send_json(500, [
-                'ok' => false,
-                'error' => 'Could not create the data directory.'
-            ]);
-            return;
+            $budgets = $store['budgets'];
+            if (!isset($budgets[$month])
+                || !is_array($budgets[$month]))
+            {
+                $budgets[$month] = [];
+            }
+            $budgets[$month][$category] = $amount;
+            $store['budgets'] = $budgets;
         }
-    }
-
-    $store = read_store($data_file);
-    $budgets = $store['budgets'];
-
-    if (!isset($budgets[$month]) || !is_array($budgets[$month]))
-    {
-        $budgets[$month] = [];
-    }
-
-    $budgets[$month][$category] = $amount;
-    $store['budgets'] = $budgets;
-
-    if (!write_store($data_file, $store))
-    {
-        send_json(500, [
-            'ok' => false,
-            'error' => 'Could not write the data file.'
-        ]);
-        return;
-    }
+    );
 
     send_json(200, [
         'ok' => true,
@@ -639,7 +1011,8 @@ function save_budget(
     ]);
 }
 
-// Save user settings. Currently only the display currency is stored.
+// Save user settings. Currently only the display currency is
+// stored.
 function save_settings(
     string $data_file,
     string $data_dir,
@@ -669,33 +1042,18 @@ function save_settings(
         return;
     }
 
-    if (!is_dir($data_dir))
-    {
-        if (!mkdir($data_dir, 0775, true) && !is_dir($data_dir))
+    mutate_store(
+        $data_file,
+        $data_dir,
+        function (array &$store) use ($currency): void
         {
-            send_json(500, [
-                'ok' => false,
-                'error' => 'Could not create the data directory.'
-            ]);
-            return;
+            $store['settings'] = ['currency' => $currency];
         }
-    }
-
-    $store = read_store($data_file);
-    $store['settings'] = ['currency' => $currency];
-
-    if (!write_store($data_file, $store))
-    {
-        send_json(500, [
-            'ok' => false,
-            'error' => 'Could not write the data file.'
-        ]);
-        return;
-    }
+    );
 
     send_json(200, [
         'ok' => true,
-        'settings' => $store['settings']
+        'settings' => ['currency' => $currency]
     ]);
 }
 
@@ -703,8 +1061,9 @@ function save_settings(
 // HTML document
 // ---------------------------------------------------------------------
 
-// Render the HTML document. Category, method, and currency lists are
-// passed in so the form can populate selects without duplication.
+// Render the HTML document. Category, method, and currency lists
+// are passed in so the form can populate selects without
+// duplication.
 function serve_html(
     array $expense_categories,
     array $income_categories,
@@ -806,7 +1165,6 @@ function serve_html(
 
   <main id="main" class="site-main">
 
-    <!-- Dashboard -->
     <section id="dashboard" class="section"
       aria-labelledby="dashboard-title">
       <h1 id="dashboard-title">Dashboard</h1>
@@ -829,7 +1187,9 @@ function serve_html(
           <p class="card-value" id="card-expense">0.00</p>
         </article>
         <article class="card">
-          <h2 class="card-title">Available Balance</h2>
+          <h2 class="card-title">
+            Available After Budgets
+          </h2>
           <p class="card-value" id="card-available">0.00</p>
         </article>
         <article class="card">
@@ -878,7 +1238,6 @@ function serve_html(
       </div>
     </section>
 
-    <!-- Settings -->
     <section id="settings" class="section"
       aria-labelledby="settings-title">
       <h2 id="settings-title">Settings</h2>
@@ -897,7 +1256,6 @@ function serve_html(
       </form>
     </section>
 
-    <!-- Expense logging -->
     <section id="expenses" class="section"
       aria-labelledby="expenses-title">
       <h2 id="expenses-title">Record an Expense</h2>
@@ -945,7 +1303,6 @@ function serve_html(
       </form>
     </section>
 
-    <!-- Income logging -->
     <section id="income" class="section"
       aria-labelledby="income-title">
       <h2 id="income-title">Record Income</h2>
@@ -993,7 +1350,6 @@ function serve_html(
       </form>
     </section>
 
-    <!-- Budgets -->
     <section id="budgets" class="section"
       aria-labelledby="budgets-title">
       <h2 id="budgets-title">Monthly Budgets</h2>
@@ -1026,7 +1382,6 @@ function serve_html(
       </form>
     </section>
 
-    <!-- Transaction history -->
     <section id="transactions" class="section"
       aria-labelledby="transactions-title">
       <h2 id="transactions-title">Transaction History</h2>
@@ -1094,7 +1449,6 @@ function serve_html(
         aria-live="polite"></p>
     </section>
 
-    <!-- Reports -->
     <section id="reports" class="section"
       aria-labelledby="reports-title">
       <h2 id="reports-title">Reports</h2>
@@ -1144,7 +1498,6 @@ function serve_html(
       </div>
     </section>
 
-    <!-- About Us -->
     <section id="about" class="section"
       aria-labelledby="about-title">
       <h2 id="about-title">About Us</h2>
@@ -1170,7 +1523,6 @@ function serve_html(
       </p>
     </section>
 
-    <!-- Contact Us -->
     <section id="contact" class="section"
       aria-labelledby="contact-title">
       <h2 id="contact-title">Contact Us</h2>
@@ -1230,7 +1582,6 @@ function serve_html(
       </form>
     </section>
 
-    <!-- Help Center -->
     <section id="help" class="section"
       aria-labelledby="help-title">
       <h2 id="help-title">Help Center</h2>
@@ -1387,7 +1738,6 @@ function serve_html(
       </div>
     </section>
 
-    <!-- Legal -->
     <section id="legal" class="section"
       aria-labelledby="legal-title">
       <h2 id="legal-title">Legal</h2>
@@ -1415,7 +1765,8 @@ function serve_html(
         <p>
           This application stores the transactions you enter, the
           budgets you set, and your display currency preference, in
-          a JSON file on the server that hosts the application.
+          a JSON file outside the public web root where the server
+          configuration allows.
         </p>
         <h4>Personal and financial information processing</h4>
         <p>
